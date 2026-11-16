@@ -1,0 +1,612 @@
+import mongoose from 'mongoose';
+import {
+  DailyWorkEntry,
+  IDailyWorkEntry,
+  DailyWorkEntryDocument,
+  formatChainageM,
+} from '../models/DailyWorkEntry';
+import { Activity, IActivity } from '../models/Activity';
+import { Project, IProject } from '../models/Project';
+import { WorkEntryAuditLog } from '../models/WorkEntryAuditLog';
+import { AuthUserPayload } from '../middleware/auth.middleware';
+import {
+  CreateWorkEntryInput,
+  UpdateWorkEntryInput,
+} from '../validators/workEntry.validator';
+import { KeyedMutex } from '../utils/mutex';
+import { ensureDefaultSeedData } from '../utils/seedData';
+
+export interface WorkEntryListResult {
+  entries: DailyWorkEntryDocument[];
+  pagination: {
+    total: number;
+    page: number;
+    limit: number;
+    totalPages: number;
+  };
+  summary: {
+    totalAchievedQuantity: number;
+  };
+}
+
+export class WorkEntryService {
+  /**
+   * Helper: Resolves and validates an active project (defaults to NH-334 default project if omitted)
+   */
+  public static async resolveProject(projectId?: string): Promise<IProject> {
+    if (projectId && mongoose.Types.ObjectId.isValid(projectId)) {
+      const proj = await Project.findById(projectId).exec();
+      if (proj && proj.status === 'active') {
+        return proj;
+      }
+    }
+
+    // Default to active NH-334 corridor project
+    let defaultProject = await Project.findOne({
+      projectCode: 'NH-334-MAIN',
+      status: 'active',
+    }).exec();
+
+    if (!defaultProject) {
+      // Auto-initialize seed data if not present
+      await ensureDefaultSeedData();
+      defaultProject = await Project.findOne({
+        projectCode: 'NH-334-MAIN',
+        status: 'active',
+      }).exec();
+    }
+
+    if (!defaultProject) {
+      throw new Error('No active highway project found. Please contact the administrator.');
+    }
+
+    return defaultProject;
+  }
+
+  /**
+   * Helper: Resolves and validates the approved activity
+   */
+  public static async resolveActivity(activityId: string): Promise<IActivity> {
+    const activity = await Activity.findById(activityId).exec();
+    if (!activity || !activity.isActive) {
+      throw new Error('Approved activity not found or is currently inactive.');
+    }
+    return activity;
+  }
+
+  /**
+   * Dynamic Cumulative Achievement Calculation.
+   * Sums live `achievedToday` records from daily_work_entries for this project and activity.
+   * Completely avoids stale values or double-counting on edits.
+   */
+  public static async getCumulativeAchievement(
+    projectId: mongoose.Types.ObjectId | string,
+    activityName: string
+  ): Promise<number> {
+    const result = await DailyWorkEntry.aggregate([
+      {
+        $match: {
+          projectId: new mongoose.Types.ObjectId(String(projectId)),
+          activityName: activityName,
+        },
+      },
+      {
+        $group: {
+          _id: null,
+          total: { $sum: '$achievedToday' },
+        },
+      },
+    ]);
+
+    return result.length > 0 ? Math.round(result[0].total * 1000) / 1000 : 0;
+  }
+
+  /**
+   * Validates activity-specific width and depth rules
+   */
+  public static validateActivityRules(
+    activity: IActivity,
+    widthM: number | null | undefined,
+    depthMm: number | null | undefined,
+    achievedToday: number
+  ): void {
+    const actNameLower = activity.name.toLowerCase();
+
+    // 1. Width validation
+    if (activity.unit === 'Nos.') {
+      // Road Studs: width is optional
+    } else {
+      // Area and volumetric items require positive width
+      if (typeof widthM !== 'number' || widthM <= 0) {
+        throw new Error(`Width (widthM) is mandatory and must be greater than 0 for ${activity.name} (${activity.unit}).`);
+      }
+    }
+
+    // 2. Depth validation
+    if (activity.requiresDepth) {
+      if (typeof depthMm !== 'number' || depthMm <= 0) {
+        throw new Error(
+          `Depth (depthMm) is mandatory for ${activity.name}. Allowed depths: [${activity.allowedDepthsMm.join(', ')}] mm.`
+        );
+      }
+
+      if (activity.allowedDepthsMm.length > 0 && !activity.allowedDepthsMm.includes(depthMm)) {
+        throw new Error(
+          `Invalid depth ${depthMm}mm for ${activity.name}. Approved depths are: [${activity.allowedDepthsMm.join(', ')}] mm.`
+        );
+      }
+    }
+
+    // 3. Achieved Today Whole Number for Road Studs
+    if (activity.unit === 'Nos.') {
+      if (!Number.isInteger(achievedToday)) {
+        throw new Error('Achieved Today for Road Studs must be a whole-number count (integer).');
+      }
+    }
+  }
+
+  /**
+   * CREATE DAILY WORK ENTRY
+   * Uses KeyedMutex + MongoDB ACID transactions for concurrency-safe range overlap prevention.
+   */
+  public static async createWorkEntry(
+    author: AuthUserPayload,
+    input: CreateWorkEntryInput
+  ): Promise<{ entry: DailyWorkEntryDocument; cumulativeAchievement: number }> {
+    const project = await this.resolveProject(input.projectId);
+    const activity = await this.resolveActivity(input.activityId);
+
+    // Validate activity-specific depth, width, and integer rules
+    this.validateActivityRules(activity, input.widthM, input.depthMm, input.achievedToday);
+
+    // Serialization key: Any concurrent submission for the same project, date, side, and activity is queued
+    const lockKey = `${project._id.toString()}:${input.workDate}:${input.side}:${activity.name.toLowerCase()}`;
+
+    return KeyedMutex.runExclusive(lockKey, async () => {
+      // Check for range overlap conflicts on Date + Side + Activity + Conflicting Lanes
+      const conflict = await DailyWorkEntry.findOverlapConflict({
+        workDate: input.workDate,
+        side: input.side,
+        lane: input.lane,
+        activityName: activity.name,
+        fromChainageM: input.fromChainageM,
+        toChainageM: input.toChainageM,
+      });
+
+      if (conflict) {
+        const error = new Error(
+          `Chainage overlap detected on ${input.workDate} (${input.side}, ${input.lane}) for ${activity.name}. ` +
+          `Existing work entry (${conflict.fromChainageText} to ${conflict.toChainageText}) conflicts with submitted interval (${formatChainageM(input.fromChainageM)} to ${formatChainageM(input.toChainageM)}).`
+        );
+        (error as any).statusCode = 409;
+        throw error;
+      }
+
+      // Try MongoDB ACID transaction session if replica set is available
+      let session: mongoose.ClientSession | null = null;
+      try {
+        session = await mongoose.startSession();
+        session.startTransaction();
+      } catch {
+        session = null;
+      }
+
+      try {
+        const entryData: Partial<IDailyWorkEntry> = {
+          projectId: project._id,
+          teamLeadId: new mongoose.Types.ObjectId(author.id),
+          createdById: new mongoose.Types.ObjectId(author.id),
+          workDate: input.workDate,
+          activityId: activity._id,
+          activityName: activity.name,
+          unit: activity.unit,
+          side: input.side,
+          lane: input.lane,
+          fromChainageM: input.fromChainageM,
+          toChainageM: input.toChainageM,
+          widthM: input.widthM ?? null,
+          depthMm: input.depthMm ?? null,
+          achievedToday: input.achievedToday,
+          remarks: input.remarks || '',
+          hasGps: !!input.gpsCoordinates,
+          gpsCoordinates: input.gpsCoordinates || null,
+          editCount: 0,
+        };
+
+        const entry = new DailyWorkEntry(entryData);
+        (entry as any).recalculateMetrics();
+
+        if (session) {
+          await entry.save({ session });
+          await session.commitTransaction();
+        } else {
+          await entry.save();
+        }
+
+        // Dynamic cumulative achievement after save
+        const cumulativeAchievement = await this.getCumulativeAchievement(
+          project._id,
+          activity.name
+        );
+
+        return { entry, cumulativeAchievement };
+      } catch (err) {
+        if (session) {
+          await session.abortTransaction().catch(() => {});
+        }
+        throw err;
+      } finally {
+        if (session) {
+          session.endSession().catch(() => {});
+        }
+      }
+    });
+  }
+
+  /**
+   * LIST DAILY WORK ENTRIES
+   * Role-based scoping: Team Leads see ONLY their own entries. Admin sees all entries.
+   */
+  public static async listWorkEntries(
+    user: AuthUserPayload,
+    queryParams: Record<string, any>
+  ): Promise<WorkEntryListResult> {
+    const filter: Record<string, any> = {};
+
+    // 1. Role-based ownership enforcement
+    if (user.role === 'team_lead') {
+      // Force Team Lead to query strictly their own entries
+      filter.teamLeadId = new mongoose.Types.ObjectId(user.id);
+    } else if (user.role === 'admin' && queryParams.teamLeadId) {
+      if (mongoose.Types.ObjectId.isValid(queryParams.teamLeadId)) {
+        filter.teamLeadId = new mongoose.Types.ObjectId(queryParams.teamLeadId);
+      }
+    }
+
+    // 2. Work Date or Date Range
+    if (queryParams.workDate) {
+      filter.workDate = queryParams.workDate;
+    } else if (queryParams.startDate || queryParams.endDate) {
+      filter.workDate = {};
+      if (queryParams.startDate) filter.workDate.$gte = queryParams.startDate;
+      if (queryParams.endDate) filter.workDate.$lte = queryParams.endDate;
+    }
+
+    // 3. Activity Filter (Accepts either activityId or activityName)
+    if (queryParams.activity) {
+      if (mongoose.Types.ObjectId.isValid(queryParams.activity)) {
+        filter.activityId = new mongoose.Types.ObjectId(queryParams.activity);
+      } else {
+        filter.activityName = new RegExp(`^${queryParams.activity.trim()}$`, 'i');
+      }
+    }
+
+    // 4. Side & Lane
+    if (queryParams.side && ['LHS', 'RHS'].includes(queryParams.side)) {
+      filter.side = queryParams.side;
+    }
+    if (queryParams.lane && ['F/L', 'S/L', 'F/L & S/L'].includes(queryParams.lane)) {
+      filter.lane = queryParams.lane;
+    }
+
+    // 5. Chainage Range
+    if (queryParams.fromChainageM || queryParams.toChainageM) {
+      if (queryParams.fromChainageM) {
+        filter.fromChainageM = { $gte: Number(queryParams.fromChainageM) };
+      }
+      if (queryParams.toChainageM) {
+        filter.toChainageM = { $lte: Number(queryParams.toChainageM) };
+      }
+    }
+
+    // 6. Pagination
+    const page = Math.max(1, Number(queryParams.page) || 1);
+    const limit = Math.min(100, Math.max(1, Number(queryParams.limit) || 20));
+    const skip = (page - 1) * limit;
+
+    const [entries, total, aggregationSummary] = await Promise.all([
+      DailyWorkEntry.find(filter)
+        .populate('teamLeadId', 'fullName email')
+        .populate('projectId', 'name projectCode')
+        .sort({ workDate: -1, createdAt: -1 })
+        .skip(skip)
+        .limit(limit)
+        .exec(),
+      DailyWorkEntry.countDocuments(filter).exec(),
+      DailyWorkEntry.aggregate([
+        { $match: filter },
+        { $group: { _id: null, totalQty: { $sum: '$achievedToday' } } },
+      ]),
+    ]);
+
+    const totalAchievedQuantity =
+      aggregationSummary.length > 0
+        ? Math.round(aggregationSummary[0].totalQty * 1000) / 1000
+        : 0;
+
+    return {
+      entries,
+      pagination: {
+        total,
+        page,
+        limit,
+        totalPages: Math.ceil(total / limit) || 1,
+      },
+      summary: {
+        totalAchievedQuantity,
+      },
+    };
+  }
+
+  /**
+   * GET SINGLE WORK ENTRY BY ID
+   * Team Leads can only view their own entry. Admin can view all entries.
+   */
+  public static async getWorkEntryById(
+    user: AuthUserPayload,
+    id: string
+  ): Promise<{ entry: DailyWorkEntryDocument; cumulativeAchievement: number }> {
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      const err = new Error('Invalid work entry ID format.');
+      (err as any).statusCode = 400;
+      throw err;
+    }
+
+    const entry = await DailyWorkEntry.findById(id)
+      .populate('teamLeadId', 'fullName email')
+      .populate('projectId', 'name projectCode')
+      .populate('lastEditedById', 'fullName email role')
+      .exec();
+
+    if (!entry) {
+      const err = new Error('Work entry not found.');
+      (err as any).statusCode = 404;
+      throw err;
+    }
+
+    // Team Lead ownership check (handles both populated and unpopulated teamLeadId)
+    const ownerId = (entry.teamLeadId as any)?._id
+      ? (entry.teamLeadId as any)._id.toString()
+      : entry.teamLeadId?.toString();
+
+    if (user.role === 'team_lead' && ownerId !== user.id) {
+      const err = new Error('Forbidden: Team Leads can only access their own work entries.');
+      (err as any).statusCode = 403;
+      throw err;
+    }
+
+    const cumulativeAchievement = await this.getCumulativeAchievement(
+      entry.projectId._id || entry.projectId,
+      entry.activityName
+    );
+
+    return { entry, cumulativeAchievement };
+  }
+
+  /**
+   * UPDATE DAILY WORK ENTRY
+   * - Team Lead: Can edit own entries only
+   * - Admin: Can edit any entry
+   * - Mandatory editReason (min 5 chars)
+   * - Immutable Audit Log creation inside transaction
+   * - Dynamic recalculation of cumulative achievement
+   */
+  public static async updateWorkEntry(
+    editor: AuthUserPayload,
+    id: string,
+    input: UpdateWorkEntryInput,
+    ipAddress?: string,
+    userAgent?: string
+  ): Promise<{ entry: DailyWorkEntryDocument; auditLogId: string; cumulativeAchievement: number }> {
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      const err = new Error('Invalid work entry ID format.');
+      (err as any).statusCode = 400;
+      throw err;
+    }
+
+    const entry = await DailyWorkEntry.findById(id).exec();
+    if (!entry) {
+      const err = new Error('Work entry not found.');
+      (err as any).statusCode = 404;
+      throw err;
+    }
+
+    // Role ownership authorization
+    if (editor.role === 'team_lead' && entry.teamLeadId.toString() !== editor.id) {
+      const err = new Error('Forbidden: Team Leads can only edit their own work entries.');
+      (err as any).statusCode = 403;
+      throw err;
+    }
+
+    // Resolve activity if activity changed
+    let activity: IActivity | null = null;
+    if (input.activityId) {
+      activity = await this.resolveActivity(input.activityId);
+    }
+
+    const targetActivity = activity || {
+      _id: entry.activityId,
+      name: entry.activityName,
+      unit: entry.unit,
+      requiresDepth: ['milling', 'dbm', 'bc'].includes(entry.activityName.toLowerCase()),
+      allowedDepthsMm:
+        entry.activityName.toLowerCase() === 'bc'
+          ? [40]
+          : ['milling', 'dbm'].includes(entry.activityName.toLowerCase())
+          ? [50, 55, 60]
+          : [],
+    } as unknown as IActivity;
+
+    const targetWorkDate = input.workDate ?? entry.workDate;
+    const targetSide = input.side ?? entry.side;
+    const targetLane = input.lane ?? entry.lane;
+    const targetFromCh = input.fromChainageM ?? entry.fromChainageM;
+    const targetToCh = input.toChainageM ?? entry.toChainageM;
+    const targetWidth = input.widthM !== undefined ? input.widthM : entry.widthM;
+    const targetDepth = input.depthMm !== undefined ? input.depthMm : entry.depthMm;
+    const targetAchieved = input.achievedToday !== undefined ? input.achievedToday : entry.achievedToday;
+
+    // Validate chainage interval
+    if (targetToCh <= targetFromCh) {
+      const err = new Error(`To Chainage (${targetToCh}m) must be strictly greater than From Chainage (${targetFromCh}m).`);
+      (err as any).statusCode = 400;
+      throw err;
+    }
+
+    // Validate activity rules on target updated values
+    this.validateActivityRules(targetActivity, targetWidth, targetDepth, targetAchieved);
+
+    // Serialization key for concurrent updates
+    const lockKey = `${entry.projectId.toString()}:${targetWorkDate}:${targetSide}:${targetActivity.name.toLowerCase()}`;
+
+    return KeyedMutex.runExclusive(lockKey, async () => {
+      // Overlap check excluding this entry
+      const conflict = await DailyWorkEntry.findOverlapConflict({
+        workDate: targetWorkDate,
+        side: targetSide,
+        lane: targetLane,
+        activityName: targetActivity.name,
+        fromChainageM: targetFromCh,
+        toChainageM: targetToCh,
+        excludeId: entry._id,
+      });
+
+      if (conflict) {
+        const error = new Error(
+          `Chainage overlap detected on ${targetWorkDate} (${targetSide}, ${targetLane}) for ${targetActivity.name}. ` +
+          `Existing work entry (${conflict.fromChainageText} to ${conflict.toChainageText}) conflicts with updated interval (${formatChainageM(targetFromCh)} to ${formatChainageM(targetToCh)}).`
+        );
+        (error as any).statusCode = 409;
+        throw error;
+      }
+
+      // Snapshot changed fields and previous values for audit logging
+      const changedFields: string[] = [];
+      const previousValues: Record<string, unknown> = {};
+      const newValues: Record<string, unknown> = {};
+
+      const checkField = (field: keyof IDailyWorkEntry, updatedVal: any, originalVal: any) => {
+        if (updatedVal !== undefined && updatedVal !== originalVal) {
+          changedFields.push(field);
+          previousValues[field] = originalVal;
+          newValues[field] = updatedVal;
+        }
+      };
+
+      checkField('workDate', input.workDate, entry.workDate);
+      if (activity && activity._id.toString() !== entry.activityId.toString()) {
+        changedFields.push('activityId');
+        previousValues.activityId = entry.activityId;
+        newValues.activityId = activity._id;
+
+        changedFields.push('activityName');
+        previousValues.activityName = entry.activityName;
+        newValues.activityName = activity.name;
+
+        changedFields.push('unit');
+        previousValues.unit = entry.unit;
+        newValues.unit = activity.unit;
+      }
+      checkField('side', input.side, entry.side);
+      checkField('lane', input.lane, entry.lane);
+      checkField('fromChainageM', input.fromChainageM, entry.fromChainageM);
+      checkField('toChainageM', input.toChainageM, entry.toChainageM);
+      checkField('widthM', input.widthM, entry.widthM);
+      checkField('depthMm', input.depthMm, entry.depthMm);
+      checkField('achievedToday', input.achievedToday, entry.achievedToday);
+      checkField('remarks', input.remarks, entry.remarks);
+
+      if (input.gpsCoordinates !== undefined) {
+        changedFields.push('gpsCoordinates');
+        previousValues.gpsCoordinates = entry.gpsCoordinates;
+        newValues.gpsCoordinates = input.gpsCoordinates;
+      }
+
+      if (changedFields.length === 0) {
+        const err = new Error('No fields were modified in this update request.');
+        (err as any).statusCode = 400;
+        throw err;
+      }
+
+      // Execute atomic transaction for entry update + audit log creation
+      let session: mongoose.ClientSession | null = null;
+      try {
+        session = await mongoose.startSession();
+        session.startTransaction();
+      } catch {
+        session = null;
+      }
+
+      try {
+        // 1. Create Immutable Audit Log
+        const auditLog = new WorkEntryAuditLog({
+          workEntryId: entry._id,
+          editedById: new mongoose.Types.ObjectId(editor.id),
+          editorName: editor.fullName,
+          editorRole: editor.role,
+          editedAt: new Date(),
+          changedFields,
+          previousValues,
+          newValues,
+          editReason: input.editReason,
+          ipAddress: ipAddress || null,
+          userAgent: userAgent || null,
+        });
+
+        // 2. Apply modifications to work entry
+        if (input.workDate !== undefined) entry.workDate = input.workDate;
+        if (activity) {
+          entry.activityId = activity._id;
+          entry.activityName = activity.name;
+          entry.unit = activity.unit;
+        }
+        if (input.side !== undefined) entry.side = input.side;
+        if (input.lane !== undefined) entry.lane = input.lane;
+        if (input.fromChainageM !== undefined) entry.fromChainageM = input.fromChainageM;
+        if (input.toChainageM !== undefined) entry.toChainageM = input.toChainageM;
+        if (input.widthM !== undefined) entry.widthM = input.widthM;
+        if (input.depthMm !== undefined) entry.depthMm = input.depthMm;
+        if (input.achievedToday !== undefined) entry.achievedToday = input.achievedToday;
+        if (input.remarks !== undefined) entry.remarks = input.remarks;
+        if (input.gpsCoordinates !== undefined) {
+          entry.hasGps = !!input.gpsCoordinates;
+          entry.gpsCoordinates = input.gpsCoordinates;
+        }
+
+        entry.editCount += 1;
+        entry.lastEditedById = new mongoose.Types.ObjectId(editor.id);
+        entry.lastEditedAt = new Date();
+        (entry as any).recalculateMetrics();
+
+        if (session) {
+          await auditLog.save({ session });
+          await entry.save({ session });
+          await session.commitTransaction();
+        } else {
+          await auditLog.save();
+          await entry.save();
+        }
+
+        const cumulativeAchievement = await this.getCumulativeAchievement(
+          entry.projectId,
+          entry.activityName
+        );
+
+        return {
+          entry,
+          auditLogId: auditLog._id.toString(),
+          cumulativeAchievement,
+        };
+      } catch (err) {
+        if (session) {
+          await session.abortTransaction().catch(() => {});
+        }
+        throw err;
+      } finally {
+        if (session) {
+          session.endSession().catch(() => {});
+        }
+      }
+    });
+  }
+}
