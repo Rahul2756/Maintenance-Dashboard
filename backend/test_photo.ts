@@ -260,6 +260,7 @@ async function runPhase6Tests() {
     {
       const fd = new FormData();
       fd.append('photoType', 'BEFORE');
+      fd.append('evidenceCategory', 'Milling Thickness');
       fd.append('latitude', '29.8550');
       fd.append('longitude', '77.9050');
       fd.append('accuracyM', '3.5');
@@ -299,6 +300,7 @@ async function runPhase6Tests() {
     {
       const fd = new FormData();
       fd.append('photoType', 'AFTER');
+      fd.append('evidenceCategory', 'Milling Width');
       fd.append('latitude', '29.8551');
       fd.append('longitude', '77.9051');
       const blob = new Blob([createDummyBuffer('png', 2048)], { type: 'image/png' });
@@ -331,6 +333,7 @@ async function runPhase6Tests() {
     {
       const fd = new FormData();
       fd.append('photoType', 'BEFORE');
+      fd.append('evidenceCategory', 'Milling Thickness');
       fd.append('photos', new Blob([createDummyBuffer('jpg', 500)], { type: 'image/jpeg' }), 'multi_1.jpg');
       fd.append('photos', new Blob([createDummyBuffer('jpg', 600)], { type: 'image/jpeg' }), 'multi_2.jpg');
       fd.append('photos', new Blob([createDummyBuffer('png', 700)], { type: 'image/png' }), 'multi_3.png');
@@ -354,6 +357,7 @@ async function runPhase6Tests() {
     {
       const fd = new FormData();
       fd.append('photoType', 'AFTER');
+      fd.append('evidenceCategory', 'Milling Width');
       fd.append('photos', new Blob([createDummyBuffer('webp', 800)], { type: 'image/webp' }), 'surface.webp');
 
       const res = await dispatchMultipart({
@@ -375,6 +379,7 @@ async function runPhase6Tests() {
       // Attempt PDF upload
       const fdPdf = new FormData();
       fdPdf.append('photoType', 'BEFORE');
+      fdPdf.append('evidenceCategory', 'Milling Thickness');
       fdPdf.append('photos', new Blob([createDummyBuffer('pdf', 1000)], { type: 'application/pdf' }), 'report.pdf');
 
       const resPdf = await dispatchMultipart({
@@ -390,6 +395,7 @@ async function runPhase6Tests() {
       // Attempt TXT upload
       const fdTxt = new FormData();
       fdTxt.append('photoType', 'BEFORE');
+      fdTxt.append('evidenceCategory', 'Milling Thickness');
       fdTxt.append('photos', new Blob([createDummyBuffer('txt', 200)], { type: 'text/plain' }), 'notes.txt');
 
       const resTxt = await dispatchMultipart({
@@ -414,6 +420,7 @@ async function runPhase6Tests() {
 
       const fd = new FormData();
       fd.append('photoType', 'BEFORE');
+      fd.append('evidenceCategory', 'Milling Thickness');
       fd.append('photos', new Blob([oversizedBuf], { type: 'image/jpeg' }), 'huge_photo.jpg');
 
       const res = await dispatchMultipart({
@@ -434,6 +441,7 @@ async function runPhase6Tests() {
     {
       const fd = new FormData();
       fd.append('photoType', 'BEFORE');
+      fd.append('evidenceCategory', 'Milling Thickness');
       fd.append('photos', new Blob([createDummyBuffer('jpg', 100)], { type: 'image/jpeg' }), 'photo.jpg');
 
       const resInvalid = await dispatchMultipart({
@@ -462,6 +470,7 @@ async function runPhase6Tests() {
       // Lead 2 attempts to upload photo to Lead 1's work entry
       const fd = new FormData();
       fd.append('photoType', 'BEFORE');
+      fd.append('evidenceCategory', 'Milling Thickness');
       fd.append('photos', new Blob([createDummyBuffer('jpg', 100)], { type: 'image/jpeg' }), 'intruder.jpg');
 
       const resOtherLeadUpload = await dispatchMultipart({
@@ -618,6 +627,7 @@ async function runPhase6Tests() {
       // State 1: Upload photo for BEFORE only
       const fd = new FormData();
       fd.append('photoType', 'BEFORE');
+      fd.append('evidenceCategory', 'Milling Thickness');
       fd.append('photos', new Blob([createDummyBuffer('jpg', 500)], { type: 'image/jpeg' }), 'before_hybrid.jpg');
       await dispatchMultipart({
         method: 'POST',
@@ -649,6 +659,7 @@ async function runPhase6Tests() {
     {
       const fd = new FormData();
       fd.append('photoType', 'BEFORE');
+      fd.append('evidenceCategory', 'Milling Thickness');
       fd.append('latitude', '29.9876');
       fd.append('longitude', '77.8765');
       fd.append('accuracyM', '4.2');
@@ -704,7 +715,8 @@ async function runPhase6Tests() {
           { id: lead1._id.toString(), email: lead1.email, role: 'team_lead', fullName: lead1.fullName },
           entry1._id.toString(),
           'BEFORE',
-          [dummyFile]
+          [dummyFile],
+          { evidenceCategory: 'Milling Thickness' }
         );
       } catch (err: any) {
         errorThrown = true;
@@ -752,7 +764,8 @@ async function runPhase6Tests() {
           { id: lead1._id.toString(), email: lead1.email, role: 'team_lead', fullName: lead1.fullName },
           entry1._id.toString(),
           'BEFORE',
-          [dummyFile]
+          [dummyFile],
+          { evidenceCategory: 'Milling Thickness' }
         );
       } catch (err: any) {
         storageErrorCaught = true;
@@ -795,6 +808,211 @@ async function runPhase6Tests() {
       assert('Path traversal attempt blocked with HTTP 400/404', [400, 404, 500].includes(resTraversal.status));
       assert('Never returns package.json contents', !resTraversal.buffer.toString().includes('nh334-maintenance-backend'));
     }
+    // -------------------------------------------------------------
+    // TEST 17: Mandatory Evidence Category Validation
+    // -------------------------------------------------------------
+    console.log('\n[Test 17] Mandatory Evidence Category Validation');
+    {
+      const fd = new FormData();
+      fd.append('photoType', 'BEFORE');
+      // Intentionally omitting evidenceCategory
+      fd.append('photos', new Blob([createDummyBuffer('jpg', 100)], { type: 'image/jpeg' }), 'nocat.jpg');
+
+      const res = await dispatchMultipart({
+        method: 'POST',
+        url: `/api/work-entries/${entry1._id}/photos`,
+        token: lead1Token,
+        formData: fd,
+      });
+
+      assert('Missing evidenceCategory rejected with HTTP 400', res.status === 400);
+      assert('Error mentions mandatory evidenceCategory', res.body?.error?.includes('evidenceCategory is mandatory'));
+    }
+
+    // -------------------------------------------------------------
+    // TEST 18: Activity-Specific Evidence Category Mismatch Rejection
+    // -------------------------------------------------------------
+    console.log('\n[Test 18] Activity-Specific Evidence Category Mismatch Rejection');
+    {
+      // Attempting 'Laying Temperature' on Milling entry
+      const fd = new FormData();
+      fd.append('photoType', 'BEFORE');
+      fd.append('evidenceCategory', 'Laying Temperature');
+      fd.append('photos', new Blob([createDummyBuffer('jpg', 100)], { type: 'image/jpeg' }), 'mismatch.jpg');
+
+      const res = await dispatchMultipart({
+        method: 'POST',
+        url: `/api/work-entries/${entry1._id}/photos`,
+        token: lead1Token,
+        formData: fd,
+      });
+
+      assert('Mismatched category for Milling rejected with HTTP 400', res.status === 400);
+      assert('Error specifies allowed categories for Milling', res.body?.error?.includes('Milling Thickness, Milling Width'));
+    }
+
+    // -------------------------------------------------------------
+    // TEST 19: Category "Other" Description Validation
+    // -------------------------------------------------------------
+    console.log('\n[Test 19] Category "Other" Description Validation');
+    {
+      // Create a BC work entry for testing BC categories and "Other"
+      const bcActivity = await Activity.findOne({ code: 'BC' }).exec();
+      const bcEntry = await DailyWorkEntry.create({
+        projectId: defaultProject._id,
+        teamLeadId: lead1._id,
+        createdById: lead1._id,
+        workDate: '2026-11-27',
+        activityId: bcActivity!._id,
+        activityName: bcActivity!.name,
+        side: 'LHS',
+        lane: 'F/L',
+        fromChainageM: 133000,
+        toChainageM: 133200,
+        lengthM: 200,
+        widthM: 3.5,
+        depthMm: 40,
+        achievedToday: 28,
+        calculatedQty: 28,
+        varianceQty: 0,
+        unit: bcActivity!.unit,
+        status: 'SUBMITTED',
+      });
+
+      // 1. "Other" without description -> must fail (HTTP 400)
+      const fdNoDesc = new FormData();
+      fdNoDesc.append('photoType', 'BEFORE');
+      fdNoDesc.append('evidenceCategory', 'Other');
+      fdNoDesc.append('photos', new Blob([createDummyBuffer('jpg', 100)], { type: 'image/jpeg' }), 'other_nodesc.jpg');
+
+      const resNoDesc = await dispatchMultipart({
+        method: 'POST',
+        url: `/api/work-entries/${bcEntry._id}/photos`,
+        token: lead1Token,
+        formData: fdNoDesc,
+      });
+
+      assert('"Other" without description rejected with HTTP 400', resNoDesc.status === 400);
+      assert('Error mentions mandatory evidenceDescription', resNoDesc.body?.error?.includes('evidenceDescription is mandatory'));
+
+      // 2. "Other" with short description (< 3 chars) -> must fail (HTTP 400)
+      const fdShortDesc = new FormData();
+      fdShortDesc.append('photoType', 'BEFORE');
+      fdShortDesc.append('evidenceCategory', 'Other');
+      fdShortDesc.append('evidenceDescription', 'ab');
+      fdShortDesc.append('photos', new Blob([createDummyBuffer('jpg', 100)], { type: 'image/jpeg' }), 'other_short.jpg');
+
+      const resShortDesc = await dispatchMultipart({
+        method: 'POST',
+        url: `/api/work-entries/${bcEntry._id}/photos`,
+        token: lead1Token,
+        formData: fdShortDesc,
+      });
+
+      assert('"Other" with short description (<3 chars) rejected with HTTP 400', resShortDesc.status === 400);
+
+      // 3. "Other" with valid description -> succeeds (HTTP 201)
+      const fdValidDesc = new FormData();
+      fdValidDesc.append('photoType', 'BEFORE');
+      fdValidDesc.append('evidenceCategory', 'Other');
+      fdValidDesc.append('evidenceDescription', 'Surface core sample inspection');
+      fdValidDesc.append('photos', new Blob([createDummyBuffer('jpg', 100)], { type: 'image/jpeg' }), 'other_valid.jpg');
+
+      const resValidDesc = await dispatchMultipart({
+        method: 'POST',
+        url: `/api/work-entries/${bcEntry._id}/photos`,
+        token: lead1Token,
+        formData: fdValidDesc,
+      });
+
+      assert('"Other" with valid description returns HTTP 201', resValidDesc.status === 201);
+      assert('Persisted evidenceCategory is "Other"', resValidDesc.body?.data?.photos?.[0]?.evidenceCategory === 'Other');
+      assert('Persisted evidenceDescription matches', resValidDesc.body?.data?.photos?.[0]?.evidenceDescription === 'Surface core sample inspection');
+    }
+
+    // -------------------------------------------------------------
+    // TEST 20: Valid Activity-Specific Evidence Categories Across Activities
+    // -------------------------------------------------------------
+    console.log('\n[Test 20] Valid Activity-Specific Evidence Categories Across Activities');
+    {
+      const bcActivity = await Activity.findOne({ code: 'BC' }).exec();
+      const tcActivity = await Activity.findOne({ code: 'TC_DBM' }).exec();
+
+      const bcEntry = await DailyWorkEntry.findOne({ activityId: bcActivity!._id, teamLeadId: lead1._id }).exec();
+
+      // BC with Laying Temperature
+      const fdBC = new FormData();
+      fdBC.append('photoType', 'AFTER');
+      fdBC.append('evidenceCategory', 'Laying Temperature');
+      fdBC.append('photos', new Blob([createDummyBuffer('jpg', 100)], { type: 'image/jpeg' }), 'bc_temp.jpg');
+
+      const resBC = await dispatchMultipart({
+        method: 'POST',
+        url: `/api/work-entries/${bcEntry!._id}/photos`,
+        token: lead1Token,
+        formData: fdBC,
+      });
+
+      assert('BC with Laying Temperature returns HTTP 201', resBC.status === 201);
+      assert('Photo has evidenceCategory "Laying Temperature"', resBC.body?.data?.photos?.[0]?.evidenceCategory === 'Laying Temperature');
+
+      // Tack Coat entry
+      const tcEntry = await DailyWorkEntry.create({
+        projectId: defaultProject._id,
+        teamLeadId: lead1._id,
+        createdById: lead1._id,
+        workDate: '2026-11-27',
+        activityId: tcActivity!._id,
+        activityName: tcActivity!.name,
+        side: 'RHS',
+        lane: 'F/L',
+        fromChainageM: 134000,
+        toChainageM: 134500,
+        lengthM: 500,
+        widthM: 3.5,
+        depthMm: 0,
+        achievedToday: 1750,
+        calculatedQty: 1750,
+        varianceQty: 0,
+        unit: tcActivity!.unit,
+        status: 'SUBMITTED',
+      });
+
+      // Tack Coat with Quality Checking
+      const fdTC = new FormData();
+      fdTC.append('photoType', 'BEFORE');
+      fdTC.append('evidenceCategory', 'Quality Checking');
+      fdTC.append('photos', new Blob([createDummyBuffer('jpg', 100)], { type: 'image/jpeg' }), 'tc_qc.jpg');
+
+      const resTC = await dispatchMultipart({
+        method: 'POST',
+        url: `/api/work-entries/${tcEntry._id}/photos`,
+        token: lead1Token,
+        formData: fdTC,
+      });
+
+      assert('Tack Coat with Quality Checking returns HTTP 201', resTC.status === 201);
+      assert('Photo has evidenceCategory "Quality Checking"', resTC.body?.data?.photos?.[0]?.evidenceCategory === 'Quality Checking');
+    }
+
+    // -------------------------------------------------------------
+    // TEST 21: Evidence Category & Description Returned in List API
+    // -------------------------------------------------------------
+    console.log('\n[Test 21] Evidence Category & Description Returned in List API');
+    {
+      const res = await dispatchJson({
+        method: 'GET',
+        url: `/api/work-entries/${entry1._id}/photos`,
+        token: lead1Token,
+      });
+
+      assert('GET /api/work-entries/:id/photos returns HTTP 200', res.status === 200);
+      const photos = res.body?.data?.photos || [];
+      assert('Returns array of uploaded photos', photos.length > 0);
+      const photoWithCategory = photos.find((p: any) => p.evidenceCategory === 'Milling Thickness' || p.evidenceCategory === 'Milling Width');
+      assert('Photo document includes evidenceCategory field', typeof photoWithCategory?.evidenceCategory === 'string');
+    }
+
 
   } finally {
     // Teardown server

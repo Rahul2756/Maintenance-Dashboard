@@ -29,6 +29,8 @@ export class PhotoController {
       const latitude = req.body.latitude ? Number(req.body.latitude) : undefined;
       const longitude = req.body.longitude ? Number(req.body.longitude) : undefined;
       const accuracyM = req.body.accuracyM ? Number(req.body.accuracyM) : undefined;
+      const evidenceCategory = req.body.evidenceCategory;
+      const evidenceDescription = req.body.evidenceDescription;
 
       const result = await PhotoService.uploadPhotos(
         req.user,
@@ -40,6 +42,8 @@ export class PhotoController {
           latitude,
           longitude,
           accuracyM,
+          evidenceCategory,
+          evidenceDescription,
         }
       );
 

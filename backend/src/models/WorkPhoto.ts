@@ -22,6 +22,8 @@ export interface IWorkPhoto {
   fileSizeBytes?: number | null;
   capturedAt?: Date | null;
   gpsLocation?: IPhotoGpsLocation | null;
+  evidenceCategory?: string | null;
+  evidenceDescription?: string | null;
   unavailableReason?: string | null;
   unavailableNotes?: string;
   uploadedById: mongoose.Types.ObjectId;
@@ -163,6 +165,17 @@ const WorkPhotoSchema = new Schema<IWorkPhoto>(
     gpsLocation: {
       type: PhotoGpsLocationSchema,
       default: null,
+    },
+    evidenceCategory: {
+      type: String,
+      default: null,
+      trim: true,
+    },
+    evidenceDescription: {
+      type: String,
+      default: null,
+      trim: true,
+      maxlength: [500, 'Description cannot exceed 500 characters'],
     },
     unavailableReason: {
       type: String,

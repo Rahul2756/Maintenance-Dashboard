@@ -1086,7 +1086,7 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
                       </div>
 
                       {/* Photo Sections */}
-                      {entry.isLoadingPhotos ? (
+                      {entry.isLoadingPhotos && (!entry.photos || entry.photos.length === 0) ? (
                         <div className="p-8 text-center text-slate-400 flex items-center justify-center gap-2">
                           <Loader2 className="w-5 h-5 animate-spin text-[#00E599]" />
                           <span>Loading photo records for Entry {idx + 1}...</span>
@@ -1097,6 +1097,8 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
                           <PhotoSection
                             stage="BEFORE"
                             entryId={entry.savedEntryId}
+                            activityName={act?.name}
+                            activityCode={act?.code}
                             photos={entry.photos}
                             verification={entry.verificationStatus?.before || defaultStageVerification}
                             onPhotosUpdated={() => {
@@ -1109,6 +1111,8 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
                           <PhotoSection
                             stage="AFTER"
                             entryId={entry.savedEntryId}
+                            activityName={act?.name}
+                            activityCode={act?.code}
                             photos={entry.photos}
                             verification={entry.verificationStatus?.after || defaultStageVerification}
                             onPhotosUpdated={() => {

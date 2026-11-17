@@ -23,6 +23,8 @@ export interface LightboxPhoto {
   gpsLatitude?: number;
   gpsLongitude?: number;
   gpsAccuracyM?: number;
+  evidenceCategory?: string | null;
+  evidenceDescription?: string | null;
 }
 
 interface PhotoLightboxModalProps {
@@ -153,6 +155,12 @@ export const PhotoLightboxModal: React.FC<PhotoLightboxModalProps> = ({
             >
               {currentPhoto.photoType} WORK STAGE
             </span>
+            {currentPhoto.evidenceCategory && (
+              <span className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-cyan-950/80 text-cyan-300 border border-cyan-500/40 font-mono">
+                {currentPhoto.evidenceCategory}
+                {currentPhoto.evidenceDescription ? `: ${currentPhoto.evidenceDescription}` : ''}
+              </span>
+            )}
             {photos.length > 1 && (
               <span className="text-xs font-mono text-slate-400">
                 Photo {currentIndex + 1} of {photos.length}

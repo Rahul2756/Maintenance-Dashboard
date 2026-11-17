@@ -114,6 +114,20 @@ export const AdminPhotoViewerModal: React.FC<AdminPhotoViewerModalProps> = ({
   const beforeUnavailable = photos.find((p) => p.photoType === 'BEFORE' && p.uploadStatus === 'NOT_AVAILABLE');
   const afterUnavailable = photos.find((p) => p.photoType === 'AFTER' && p.uploadStatus === 'NOT_AVAILABLE');
 
+  // Group photos by evidence category
+  const groupPhotosByCategory = (photoList: any[]) => {
+    const groups: Record<string, any[]> = {};
+    photoList.forEach((p) => {
+      const cat = p.evidenceCategory || 'General Evidence';
+      if (!groups[cat]) groups[cat] = [];
+      groups[cat].push(p);
+    });
+    return groups;
+  };
+
+  const beforeGroups = groupPhotosByCategory(beforeUploaded);
+  const afterGroups = groupPhotosByCategory(afterUploaded);
+
   const allUploadedPhotos = [...beforeUploaded, ...afterUploaded];
   const isVerified = verificationStatus?.isVerified ?? (beforeUploaded.length > 0 && afterUploaded.length > 0);
 
@@ -257,32 +271,61 @@ export const AdminPhotoViewerModal: React.FC<AdminPhotoViewerModalProps> = ({
                   </div>
 
                   {beforeUploaded.length > 0 ? (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      {beforeUploaded.map((photo, pIdx) => {
-                        const globalIdx = allUploadedPhotos.findIndex((p) => p._id === photo._id);
-                        return (
-                          <div
-                            key={photo._id}
-                            className="group relative rounded-xl overflow-hidden border border-white/10 bg-black aspect-video cursor-pointer hover:border-cyan-400/60 transition-all shadow-md"
-                            onClick={() => setSelectedPhotoIndex(globalIdx)}
-                          >
-                            <AuthenticatedImage
-                              src={`/api/work-entries/${entryId}/photos/file/${encodeURIComponent(photo.storageKey)}`}
-                              alt={photo.originalFileName || 'Before work photo'}
-                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                            />
-                            <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity flex flex-col justify-between p-2">
-                              <span className="self-end px-1.5 py-0.5 rounded bg-black/60 text-[10px] text-cyan-300 font-mono flex items-center gap-1">
-                                <Maximize2 className="w-3 h-3" />
-                                <span>Click to Enlarge</span>
-                              </span>
-                              <div className="text-[10px] font-mono text-slate-300 truncate">
-                                {photo.originalFileName}
-                              </div>
-                            </div>
+                    <div className="space-y-4">
+                      {Object.entries(beforeGroups).map(([categoryName, groupPhotos]) => (
+                        <div key={categoryName} className="space-y-2 p-2.5 rounded-lg bg-black/40 border border-cyan-500/10">
+                          <div className="flex items-center justify-between px-1">
+                            <span className="text-[11px] font-bold text-cyan-300 uppercase font-mono tracking-wider flex items-center gap-1.5">
+                              <span className="w-1.5 h-1.5 rounded-full bg-cyan-400" />
+                              <span>{categoryName}</span>
+                            </span>
+                            <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-cyan-950/80 text-cyan-300 border border-cyan-500/30 font-semibold">
+                              {groupPhotos.length} {groupPhotos.length === 1 ? 'photo' : 'photos'}
+                            </span>
                           </div>
-                        );
-                      })}
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                            {groupPhotos.map((photo) => {
+                              const globalIdx = allUploadedPhotos.findIndex((p) => p._id === photo._id);
+                              return (
+                                <div
+                                  key={photo._id}
+                                  className="group relative rounded-xl overflow-hidden border border-white/10 bg-black aspect-video cursor-pointer hover:border-cyan-400/60 transition-all shadow-md"
+                                  onClick={() => setSelectedPhotoIndex(globalIdx)}
+                                >
+                                  <AuthenticatedImage
+                                    src={`/api/work-entries/${entryId}/photos/file/${encodeURIComponent(photo.storageKey)}`}
+                                    alt={photo.originalFileName || 'Before work photo'}
+                                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                                  />
+
+                                  {/* Evidence Category Badge */}
+                                  <div className="absolute top-1.5 left-1.5 z-10 max-w-[90%]">
+                                    <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-black/85 backdrop-blur-xs text-[9px] font-bold text-cyan-300 border border-cyan-500/40 shadow truncate">
+                                      {photo.evidenceCategory || 'General Evidence'}
+                                    </span>
+                                  </div>
+
+                                  <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity flex flex-col justify-between p-2">
+                                    <span className="self-end px-1.5 py-0.5 rounded bg-black/60 text-[10px] text-cyan-300 font-mono flex items-center gap-1">
+                                      <Maximize2 className="w-3 h-3" />
+                                      <span>Click to Enlarge</span>
+                                    </span>
+                                    <div className="text-[10px] font-mono text-slate-300 truncate">
+                                      <div>{photo.originalFileName}</div>
+                                      {photo.evidenceDescription && (
+                                        <div className="text-[9px] text-cyan-300 truncate italic">
+                                          Note: {photo.evidenceDescription}
+                                        </div>
+                                      )}
+                                    </div>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      ))}
                     </div>
                   ) : beforeUnavailable ? (
                     <div className="p-3.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-200 text-xs font-mono space-y-1">
@@ -321,32 +364,61 @@ export const AdminPhotoViewerModal: React.FC<AdminPhotoViewerModalProps> = ({
                   </div>
 
                   {afterUploaded.length > 0 ? (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      {afterUploaded.map((photo, pIdx) => {
-                        const globalIdx = allUploadedPhotos.findIndex((p) => p._id === photo._id);
-                        return (
-                          <div
-                            key={photo._id}
-                            className="group relative rounded-xl overflow-hidden border border-white/10 bg-black aspect-video cursor-pointer hover:border-emerald-400/60 transition-all shadow-md"
-                            onClick={() => setSelectedPhotoIndex(globalIdx)}
-                          >
-                            <AuthenticatedImage
-                              src={`/api/work-entries/${entryId}/photos/file/${encodeURIComponent(photo.storageKey)}`}
-                              alt={photo.originalFileName || 'After work photo'}
-                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                            />
-                            <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity flex flex-col justify-between p-2">
-                              <span className="self-end px-1.5 py-0.5 rounded bg-black/60 text-[10px] text-emerald-300 font-mono flex items-center gap-1">
-                                <Maximize2 className="w-3 h-3" />
-                                <span>Click to Enlarge</span>
-                              </span>
-                              <div className="text-[10px] font-mono text-slate-300 truncate">
-                                {photo.originalFileName}
-                              </div>
-                            </div>
+                    <div className="space-y-4">
+                      {Object.entries(afterGroups).map(([categoryName, groupPhotos]) => (
+                        <div key={categoryName} className="space-y-2 p-2.5 rounded-lg bg-black/40 border border-emerald-500/10">
+                          <div className="flex items-center justify-between px-1">
+                            <span className="text-[11px] font-bold text-emerald-300 uppercase font-mono tracking-wider flex items-center gap-1.5">
+                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                              <span>{categoryName}</span>
+                            </span>
+                            <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-emerald-950/80 text-emerald-300 border border-emerald-500/30 font-semibold">
+                              {groupPhotos.length} {groupPhotos.length === 1 ? 'photo' : 'photos'}
+                            </span>
                           </div>
-                        );
-                      })}
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                            {groupPhotos.map((photo) => {
+                              const globalIdx = allUploadedPhotos.findIndex((p) => p._id === photo._id);
+                              return (
+                                <div
+                                  key={photo._id}
+                                  className="group relative rounded-xl overflow-hidden border border-white/10 bg-black aspect-video cursor-pointer hover:border-emerald-400/60 transition-all shadow-md"
+                                  onClick={() => setSelectedPhotoIndex(globalIdx)}
+                                >
+                                  <AuthenticatedImage
+                                    src={`/api/work-entries/${entryId}/photos/file/${encodeURIComponent(photo.storageKey)}`}
+                                    alt={photo.originalFileName || 'After work photo'}
+                                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                                  />
+
+                                  {/* Evidence Category Badge */}
+                                  <div className="absolute top-1.5 left-1.5 z-10 max-w-[90%]">
+                                    <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-black/85 backdrop-blur-xs text-[9px] font-bold text-emerald-300 border border-emerald-500/40 shadow truncate">
+                                      {photo.evidenceCategory || 'General Evidence'}
+                                    </span>
+                                  </div>
+
+                                  <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity flex flex-col justify-between p-2">
+                                    <span className="self-end px-1.5 py-0.5 rounded bg-black/60 text-[10px] text-emerald-300 font-mono flex items-center gap-1">
+                                      <Maximize2 className="w-3 h-3" />
+                                      <span>Click to Enlarge</span>
+                                    </span>
+                                    <div className="text-[10px] font-mono text-slate-300 truncate">
+                                      <div>{photo.originalFileName}</div>
+                                      {photo.evidenceDescription && (
+                                        <div className="text-[9px] text-emerald-300 truncate italic">
+                                          Note: {photo.evidenceDescription}
+                                        </div>
+                                      )}
+                                    </div>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      ))}
                     </div>
                   ) : afterUnavailable ? (
                     <div className="p-3.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-200 text-xs font-mono space-y-1">
@@ -408,17 +480,29 @@ export const AdminPhotoViewerModal: React.FC<AdminPhotoViewerModalProps> = ({
             className="relative max-w-5xl max-h-[90vh] flex flex-col items-center"
             onClick={(e) => e.stopPropagation()}
           >
-            {/* Top Bar with Stage & Close */}
-            <div className="w-full flex items-center justify-between text-white font-mono text-xs mb-3 px-2">
-              <span
-                className={`px-2.5 py-1 rounded-md font-bold uppercase tracking-wider ${
-                  activeEnlargedPhoto.photoType === 'BEFORE'
-                    ? 'bg-cyan-950 text-cyan-300 border border-cyan-500/40'
-                    : 'bg-emerald-950 text-emerald-300 border border-emerald-500/40'
-                }`}
-              >
-                {activeEnlargedPhoto.photoType} Work Stage ({selectedPhotoIndex! + 1} of {allUploadedPhotos.length})
-              </span>
+            {/* Top Bar with Stage, Category & Close */}
+            <div className="w-full flex items-center justify-between text-white font-mono text-xs mb-3 px-2 flex-wrap gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span
+                  className={`px-2.5 py-1 rounded-md font-bold uppercase tracking-wider ${
+                    activeEnlargedPhoto.photoType === 'BEFORE'
+                      ? 'bg-cyan-950 text-cyan-300 border border-cyan-500/40'
+                      : 'bg-emerald-950 text-emerald-300 border border-emerald-500/40'
+                  }`}
+                >
+                  {activeEnlargedPhoto.photoType} Work Stage ({selectedPhotoIndex! + 1} of {allUploadedPhotos.length})
+                </span>
+
+                {activeEnlargedPhoto.evidenceCategory && (
+                  <span className="px-2.5 py-1 rounded-md font-bold text-xs bg-cyan-950/90 text-cyan-200 border border-cyan-500/40 flex items-center gap-1">
+                    <span className="text-slate-400 font-normal">Evidence:</span>
+                    <span>{activeEnlargedPhoto.evidenceCategory}</span>
+                    {activeEnlargedPhoto.evidenceDescription && (
+                      <span className="text-cyan-300 font-normal">({activeEnlargedPhoto.evidenceDescription})</span>
+                    )}
+                  </span>
+                )}
+              </div>
 
               <button
                 onClick={() => setSelectedPhotoIndex(null)}
@@ -470,6 +554,9 @@ export const AdminPhotoViewerModal: React.FC<AdminPhotoViewerModalProps> = ({
             {/* Photo Metadata Bar */}
             <div className="mt-3 text-center text-xs font-mono text-slate-400 space-x-3">
               <span>{activeEnlargedPhoto.originalFileName}</span>
+              {activeEnlargedPhoto.evidenceCategory && (
+                <span className="text-cyan-300 font-semibold">• Category: {activeEnlargedPhoto.evidenceCategory}</span>
+              )}
               {activeEnlargedPhoto.fileSizeBytes && (
                 <span>• {(activeEnlargedPhoto.fileSizeBytes / (1024 * 1024)).toFixed(2)} MB</span>
               )}

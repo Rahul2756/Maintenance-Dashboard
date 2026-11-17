@@ -7,8 +7,10 @@ import {
   MAX_PHOTO_SIZE_BYTES,
 } from '../models/WorkPhoto';
 import { DailyWorkEntry } from '../models/DailyWorkEntry';
+import { Activity } from '../models/Activity';
 import { AuthUserPayload } from '../middleware/auth.middleware';
 import { storageAdapter } from '../storage';
+import { validatePhotoEvidenceCategory } from '../validators/photo.validator';
 
 export interface PhotoVerificationStatus {
   isVerified: boolean;
@@ -133,9 +135,37 @@ export class PhotoService {
       latitude?: number;
       longitude?: number;
       accuracyM?: number;
+      evidenceCategory?: string;
+      evidenceDescription?: string;
     }
   ): Promise<{ photos: WorkPhotoDocument[]; verificationStatus: PhotoVerificationStatus }> {
     const entry = await this.resolveAndAuthorizeEntry(user, workEntryId);
+
+    // Resolve parent activity code / name for validation
+    let activityCodeOrName = '';
+    if (entry.activityId) {
+      if ((entry.activityId as any).code) {
+        activityCodeOrName = (entry.activityId as any).code;
+      } else {
+        const act = await Activity.findById(entry.activityId).exec();
+        if (act) {
+          activityCodeOrName = act.code || act.name;
+        }
+      }
+    }
+
+    // Validate evidenceCategory against parent activity
+    const categoryValidation = validatePhotoEvidenceCategory(
+      activityCodeOrName,
+      metadata?.evidenceCategory,
+      metadata?.evidenceDescription
+    );
+
+    if (!categoryValidation.isValid) {
+      const err = new Error(categoryValidation.error);
+      (err as any).statusCode = 400;
+      throw err;
+    }
 
     if (!['BEFORE', 'AFTER'].includes(photoType)) {
       const err = new Error('photoType must be either "BEFORE" or "AFTER".');
@@ -196,6 +226,8 @@ export class PhotoService {
           mimeType: stored.mimeType,
           fileSizeBytes: stored.fileSizeBytes,
           capturedAt: metadata?.capturedAt || new Date(),
+          evidenceCategory: metadata?.evidenceCategory?.trim() || null,
+          evidenceDescription: metadata?.evidenceCategory === 'Other' ? (metadata?.evidenceDescription?.trim() || null) : null,
           uploadedById: new mongoose.Types.ObjectId(user.id),
         };
 
