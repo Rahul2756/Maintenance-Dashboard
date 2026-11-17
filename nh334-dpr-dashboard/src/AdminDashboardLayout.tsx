@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import {
   ActualDPRRow,
   PlannedRecord,
@@ -72,6 +72,13 @@ import { Loader2, CheckCircle2, Layers, BarChart3, Compass, FileSpreadsheet, Cal
 import { ModuleSeparator } from './components/dashboard/ModuleSeparator';
 import { DailyWorkEntryModal } from './components/field/DailyWorkEntryModal';
 import { FieldWorkEntriesModule } from './components/field/FieldWorkEntriesModule';
+import { useAuth } from './context/AuthContext';
+import { AdminPhotoViewerModal } from './components/dashboard/AdminPhotoViewerModal';
+import {
+  transformWorkEntryToActualDPRRow,
+  reconcileUnifiedActualRows,
+  BackendWorkEntry
+} from './services/teamLeadAdapter';
 
 // Control visibility of the S-Curve completion forecast visual (Set to true to show again)
 const SHOW_FORECAST_VISUAL = true;
@@ -89,7 +96,66 @@ export function AdminDashboardLayout() {
     toggleActivity
   } = useFilters();
 
-  const [actualRows, setActualRows] = useState<ActualDPRRow[]>([]);
+  const { apiFetch } = useAuth();
+
+  // Excel DPR execution rows
+  const [excelActualRows, setExcelActualRows] = useState<ActualDPRRow[]>([]);
+  // Live Team Lead field submissions
+  const [teamLeadRows, setTeamLeadRows] = useState<ActualDPRRow[]>([]);
+
+  // Reconciled unified actual rows combining Excel DPR baseline actuals and live Team Lead submissions
+  const actualRows = useMemo(() => {
+    return reconcileUnifiedActualRows(excelActualRows, teamLeadRows);
+  }, [excelActualRows, teamLeadRows]);
+
+  // Admin Photo Proof Viewer Modal State
+  const [photoViewerRow, setPhotoViewerRow] = useState<ActualDPRRow | null>(null);
+  const [isPhotoViewerOpen, setIsPhotoViewerOpen] = useState<boolean>(false);
+
+  const handleOpenPhotoViewer = useCallback((row: ActualDPRRow) => {
+    setPhotoViewerRow(row);
+    setIsPhotoViewerOpen(true);
+  }, []);
+
+  const handleClosePhotoViewer = useCallback(() => {
+    setIsPhotoViewerOpen(false);
+    setPhotoViewerRow(null);
+  }, []);
+
+  // Fetch live Team Lead submissions from MongoDB API
+  const fetchLiveTeamLeadEntries = useCallback(async () => {
+    try {
+      const res = await apiFetch('/api/work-entries?limit=500');
+      if (res && res.data && Array.isArray(res.data)) {
+        const entries: BackendWorkEntry[] = res.data;
+        const photoMap: Record<string, { count: number; isVerified: boolean }> = {};
+
+        await Promise.all(
+          entries.map(async (entry) => {
+            try {
+              const pRes = await apiFetch('/api/work-entries/' + entry._id + '/photos');
+              if (pRes && pRes.data) {
+                const uploadedPhotos = (pRes.data.photos || []).filter(
+                  (p: any) => p.uploadStatus === 'UPLOADED'
+                );
+                const isVer = pRes.data.verificationStatus?.isVerified || false;
+                photoMap[entry._id] = { count: uploadedPhotos.length, isVerified: isVer };
+              }
+            } catch {
+              photoMap[entry._id] = { count: 0, isVerified: false };
+            }
+          })
+        );
+
+        const transformed = entries.map((e) =>
+          transformWorkEntryToActualDPRRow(e, photoMap[e._id])
+        );
+        setTeamLeadRows(transformed);
+      }
+    } catch (err) {
+      console.warn('[AdminDashboardLayout] Backend work entries fetch skipped or offline:', err);
+    }
+  }, [apiFetch]);
   const [plannedRecords, setPlannedRecords] = useState<PlannedRecord[]>([]);
   const [baseline, setBaseline] = useState<ProjectBaseline>(DEFAULT_PROJECT_BASELINE);
   const [metadata, setMetadata] = useState<DPRMetadata>({
@@ -187,7 +253,7 @@ export function AdminDashboardLayout() {
     setIsLoading(true);
     try {
       const defaultData = await loadDashboardData();
-      setActualRows(defaultData.actual);
+      setExcelActualRows(defaultData.actual);
       setPlannedRecords(defaultData.planned);
       setBaseline(defaultData.baseline);
       setSectionScopes(defaultData.sectionScopes);
@@ -222,7 +288,7 @@ export function AdminDashboardLayout() {
         if (plannedData && actualData) {
           setPlannedRecords(plannedData.plannedRecords);
           setBaseline(plannedData.baseline);
-          setActualRows(actualData.actualRows);
+          setExcelActualRows(actualData.actualRows);
           setMetadata(actualData.metadata);
           setQcLogs(actualData.qcLogs);
           setDataSource('indexeddb');
@@ -230,7 +296,7 @@ export function AdminDashboardLayout() {
         }
       } catch { }
       const fallbackData = await loadDashboardData();
-      setActualRows(fallbackData.actual);
+      setExcelActualRows(fallbackData.actual);
       setPlannedRecords(fallbackData.planned);
       setBaseline(fallbackData.baseline);
       setMetadata(fallbackData.metadata);
@@ -257,7 +323,7 @@ export function AdminDashboardLayout() {
   };
 
   const handleActualUpdate = (data: StoredActualData) => {
-    setActualRows(data.actualRows);
+    setExcelActualRows(data.actualRows);
     setMetadata(data.metadata);
     setQcLogs(data.qcLogs);
     if (data.milestones) setMilestones(data.milestones);
@@ -275,13 +341,19 @@ export function AdminDashboardLayout() {
 
   useEffect(() => {
     hydrateDashboard();
-  }, []);
+    fetchLiveTeamLeadEntries();
+  }, [fetchLiveTeamLeadEntries]);
+
+  useEffect(() => {
+    fetchLiveTeamLeadEntries();
+  }, [refreshFieldTrigger, fetchLiveTeamLeadEntries]);
 
   const handleReload = async () => {
     setIsLoading(true);
     try {
       const data = await loadDashboardData();
-      setActualRows(data.actual);
+      setExcelActualRows(data.actual);
+      fetchLiveTeamLeadEntries();
       setPlannedRecords(data.planned);
       setBaseline(data.baseline);
       setSectionScopes(data.sectionScopes);
@@ -348,6 +420,8 @@ export function AdminDashboardLayout() {
     if (filters.selectedSingleDate && !availableDates.includes(filters.selectedSingleDate)) {
       setSelectedSingleDate(null);
       setDateRange({ start: earliest, end: latest });
+    } else if (curEndIso < latestIso && (!filters.selectedSingleDate || filters.selectedSingleDate === 'ALL')) {
+      setDateRange({ start: filters.dateRange.start || earliest, end: latest });
     } else if (startInvalid || endInvalid || curEndIso < curStartIso) {
       const clampedStart = startInvalid ? earliest : filters.dateRange.start;
       const clampedEnd = endInvalid ? latest : filters.dateRange.end;
@@ -755,6 +829,7 @@ export function AdminDashboardLayout() {
               availableDates={availableDates}
               onSelectRow={row => setSelectedRow(row)}
               onNavigateToLocation={handleNavigateFromTimelineToGIS}
+              onViewPhotos={handleOpenPhotoViewer}
             />
           </section>
         )}
@@ -951,6 +1026,13 @@ export function AdminDashboardLayout() {
         uploadMeta={uploadMeta}
         onPlannedUpdate={handlePlannedUpdate}
         onActualUpdate={handleActualUpdate}
+      />
+
+      {/* Admin Photo Proof Viewer Modal */}
+      <AdminPhotoViewerModal
+        isOpen={isPhotoViewerOpen}
+        onClose={handleClosePhotoViewer}
+        row={photoViewerRow}
       />
 
       {/* Quality Control Modal */}

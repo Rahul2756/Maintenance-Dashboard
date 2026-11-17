@@ -147,6 +147,12 @@ export interface ActualDPRRow {
   isAnomaly: boolean;
   anomalyCategory: AnomalyCategory;
   anomalyDescription: string;
+  // Field Submission Integration (Team Lead & Photos)
+  source?: 'excel' | 'team_lead' | 'reconciled';
+  workEntryId?: string;
+  photoCount?: number;
+  isVerified?: boolean;
+  teamLeadName?: string;
 }
 
 export interface DPRMetadata {

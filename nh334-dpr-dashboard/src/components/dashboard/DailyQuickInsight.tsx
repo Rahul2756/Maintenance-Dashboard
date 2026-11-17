@@ -15,7 +15,8 @@ import {
   RotateCcw,
   Sparkles,
   MapPin,
-  Navigation
+  Navigation,
+  Camera
 } from 'lucide-react';
 import { ActualDPRRow, ProjectBaseline, DashboardFilters } from '../../types/dpr';
 import { getPhasedTargetForDate, getPhasedMillingTargetForDate } from '../../utils/excelParser';
@@ -33,6 +34,7 @@ export interface DailyQuickInsightProps {
   availableDates: string[];
   onSelectRow?: (row: ActualDPRRow) => void;
   onNavigateToLocation?: (row: ActualDPRRow) => void;
+  onViewPhotos?: (row: ActualDPRRow) => void;
   className?: string;
 }
 
@@ -130,6 +132,7 @@ export const DailyQuickInsight: React.FC<DailyQuickInsightProps> = ({
   availableDates,
   onSelectRow,
   onNavigateToLocation,
+  onViewPhotos,
   className = ''
 }) => {
   const [isStretchesExpanded, setIsStretchesExpanded] = useState<boolean>(true);
@@ -1121,7 +1124,7 @@ export const DailyQuickInsight: React.FC<DailyQuickInsightProps> = ({
                       )}
                     </div>
 
-                    {/* Right: Map Pin Action Button */}
+                    {/* Right: Map Pin & View Photos Action Buttons */}
                     <div className="flex items-center gap-2 justify-end">
                       <button
                         onClick={() => {
@@ -1140,6 +1143,27 @@ export const DailyQuickInsight: React.FC<DailyQuickInsightProps> = ({
                       >
                         <MapPin className="w-3.5 h-3.5 text-cyan-400 group-hover:scale-110 transition-transform" />
                         <span>Locate</span>
+                      </button>
+
+                      <button
+                        onClick={() => {
+                          if (onViewPhotos) {
+                            onViewPhotos(row);
+                          }
+                        }}
+                        className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border font-mono text-xs font-semibold transition-all cursor-pointer group shrink-0 ${
+                          (row.photoCount && row.photoCount > 0) || row.isVerified
+                            ? isLight
+                              ? 'bg-[#E6F8F0] hover:bg-[#07966D] border-[#07966D]/40 text-[#07966D] hover:text-white shadow-xs'
+                              : 'bg-emerald-500/15 hover:bg-emerald-500/30 border-emerald-500/40 hover:border-emerald-400 text-emerald-300 hover:text-white shadow-sm shadow-emerald-500/10'
+                            : isLight
+                            ? 'bg-slate-100 hover:bg-slate-200 border-slate-300 text-slate-600'
+                            : 'bg-white/5 hover:bg-white/10 border-white/10 hover:border-white/20 text-slate-400 hover:text-slate-200'
+                        }`}
+                        title={`View Before & After photo proof (${row.photoCount || 0} photos uploaded)`}
+                      >
+                        <Camera className="w-3.5 h-3.5 text-emerald-400 group-hover:scale-110 transition-transform" />
+                        <span>View Photos ({row.photoCount || 0})</span>
                       </button>
                     </div>
                   </div>
