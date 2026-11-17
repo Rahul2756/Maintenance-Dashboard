@@ -10,18 +10,7 @@ export const AuthUserBadge: React.FC<AuthUserBadgeProps> = ({ onOpenNewEntry }) 
   const { user, isAuthenticated, openLoginModal, logout } = useAuth();
 
   if (!isAuthenticated || !user) {
-    return (
-      <div className="flex items-center gap-2">
-        <button
-          onClick={openLoginModal}
-          className="flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-[#00E599]/20 to-[#00E599]/10 hover:from-[#00E599]/30 hover:to-[#00E599]/20 text-[#00E599] border border-[#00E599]/40 text-xs font-semibold tracking-wide transition-all shadow-sm cursor-pointer"
-          title="Sign in with Team Lead or Admin account"
-        >
-          <LogIn className="w-3.5 h-3.5" />
-          <span>Field Login</span>
-        </button>
-      </div>
-    );
+    return null;
   }
 
   const isTL = user.role === 'team_lead';
