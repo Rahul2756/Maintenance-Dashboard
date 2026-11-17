@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { DailyWorkEntryModal } from './DailyWorkEntryModal';
 import { AuthenticatedImage } from './AuthenticatedImage';
+import { PhotoLightboxModal } from './PhotoLightboxModal';
 import {
   HardHat,
   PlusCircle,
@@ -20,6 +21,7 @@ import {
   Route,
   UploadCloud,
   Edit3,
+  Maximize2,
 } from 'lucide-react';
 
 export const TeamLeadPortal: React.FC = () => {
@@ -41,6 +43,19 @@ export const TeamLeadPortal: React.FC = () => {
   const [expandedEntryId, setExpandedEntryId] = useState<string | null>(null);
   const [entryPhotosMap, setEntryPhotosMap] = useState<Record<string, { photos: any[]; verification: any }>>({});
   const [isLoadingDetails, setIsLoadingDetails] = useState<boolean>(false);
+
+  // Enlarged lightbox preview state
+  const [lightboxState, setLightboxState] = useState<{
+    isOpen: boolean;
+    entryId: string;
+    photos: any[];
+    initialIndex: number;
+  }>({
+    isOpen: false,
+    entryId: '',
+    photos: [],
+    initialIndex: 0,
+  });
 
   // Fetch entries belonging to this Team Lead
   const fetchMyEntries = useCallback(async () => {
@@ -417,13 +432,28 @@ export const TeamLeadPortal: React.FC = () => {
                                             ) : (
                                               <div
                                                 key={photo._id}
-                                                className="w-24 h-24 rounded-lg overflow-hidden border border-white/15 bg-black relative group"
+                                                onClick={() => {
+                                                  const stagePhotos = entryPhotosMap[entry._id]?.photos.filter((p) => p.photoType === 'BEFORE' && p.uploadStatus === 'UPLOADED') || [];
+                                                  const idx = stagePhotos.findIndex((p) => p._id === photo._id);
+                                                  setLightboxState({
+                                                    isOpen: true,
+                                                    entryId: entry._id,
+                                                    photos: stagePhotos,
+                                                    initialIndex: idx >= 0 ? idx : 0,
+                                                  });
+                                                }}
+                                                className="w-24 h-24 rounded-lg overflow-hidden border border-white/15 hover:border-[#00E599]/60 bg-black relative group cursor-pointer shadow-md hover:shadow-[#00E599]/10 transition-all"
+                                                title={`Click to view enlarged before photo: ${photo.originalFileName || ''}`}
                                               >
                                                 <AuthenticatedImage
                                                   src={`/api/work-entries/${entry._id}/photos/file/${encodeURIComponent(photo.storageKey)}`}
                                                   alt={photo.originalFileName || 'Before Photo'}
-                                                  className="w-full h-full object-cover"
+                                                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                                                 />
+                                                <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-1 text-white text-[10px] font-semibold backdrop-blur-[1px]">
+                                                  <Maximize2 className="w-3.5 h-3.5 text-[#00E599]" />
+                                                  <span>View</span>
+                                                </div>
                                               </div>
                                             )
                                           )}
@@ -458,13 +488,28 @@ export const TeamLeadPortal: React.FC = () => {
                                             ) : (
                                               <div
                                                 key={photo._id}
-                                                className="w-24 h-24 rounded-lg overflow-hidden border border-white/15 bg-black relative group"
+                                                onClick={() => {
+                                                  const stagePhotos = entryPhotosMap[entry._id]?.photos.filter((p) => p.photoType === 'AFTER' && p.uploadStatus === 'UPLOADED') || [];
+                                                  const idx = stagePhotos.findIndex((p) => p._id === photo._id);
+                                                  setLightboxState({
+                                                    isOpen: true,
+                                                    entryId: entry._id,
+                                                    photos: stagePhotos,
+                                                    initialIndex: idx >= 0 ? idx : 0,
+                                                  });
+                                                }}
+                                                className="w-24 h-24 rounded-lg overflow-hidden border border-white/15 hover:border-[#00E599]/60 bg-black relative group cursor-pointer shadow-md hover:shadow-[#00E599]/10 transition-all"
+                                                title={`Click to view enlarged after photo: ${photo.originalFileName || ''}`}
                                               >
                                                 <AuthenticatedImage
                                                   src={`/api/work-entries/${entry._id}/photos/file/${encodeURIComponent(photo.storageKey)}`}
                                                   alt={photo.originalFileName || 'After Photo'}
-                                                  className="w-full h-full object-cover"
+                                                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                                                 />
+                                                <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-1 text-white text-[10px] font-semibold backdrop-blur-[1px]">
+                                                  <Maximize2 className="w-3.5 h-3.5 text-[#00E599]" />
+                                                  <span>View</span>
+                                                </div>
                                               </div>
                                             )
                                           )}
@@ -491,6 +536,15 @@ export const TeamLeadPortal: React.FC = () => {
       </main>
 
       {/* Work Entry & Photo Upload Modal */}
+      {/* Centered Enlarged Photo Lightbox Preview */}
+      <PhotoLightboxModal
+        isOpen={lightboxState.isOpen}
+        onClose={() => setLightboxState((prev) => ({ ...prev, isOpen: false }))}
+        entryId={lightboxState.entryId}
+        photos={lightboxState.photos}
+        initialIndex={lightboxState.initialIndex}
+      />
+
       <DailyWorkEntryModal
         isOpen={isEntryModalOpen}
         onClose={() => {

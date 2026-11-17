@@ -1,6 +1,7 @@
 import React, { useState, useRef } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { AuthenticatedImage } from './AuthenticatedImage';
+import { PhotoLightboxModal } from './PhotoLightboxModal';
 import {
   Upload,
   Camera,
@@ -12,6 +13,7 @@ import {
   AlertCircle,
   FileText,
   RotateCcw,
+  Maximize2,
 } from 'lucide-react';
 
 interface StageVerification {
@@ -55,6 +57,15 @@ export const PhotoSection: React.FC<PhotoSectionProps> = ({
   const [reasonNotes, setReasonNotes] = useState<string>('');
   const [isSubmittingReason, setIsSubmittingReason] = useState<boolean>(false);
   const [reasonError, setReasonError] = useState<string | null>(null);
+
+  // Enlarged lightbox preview state
+  const [isLightboxOpen, setIsLightboxOpen] = useState<boolean>(false);
+  const [selectedPhotoIndex, setSelectedPhotoIndex] = useState<number>(0);
+
+  const handleOpenLightbox = (index: number) => {
+    setSelectedPhotoIndex(index);
+    setIsLightboxOpen(true);
+  };
 
   // Filter photos relevant to this stage
   const stagePhotos = photos.filter((p) => p.photoType === stage && p.uploadStatus === 'UPLOADED');
@@ -226,13 +237,22 @@ export const PhotoSection: React.FC<PhotoSectionProps> = ({
             Uploaded Photos ({stagePhotos.length})
           </span>
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-            {stagePhotos.map((p) => (
-              <div key={p._id} className="relative group rounded-lg overflow-hidden border border-white/10 bg-slate-950 aspect-video">
+            {stagePhotos.map((p, index) => (
+              <div
+                key={p._id}
+                onClick={() => handleOpenLightbox(index)}
+                className="relative group rounded-lg overflow-hidden border border-white/10 hover:border-[#00E599]/60 bg-slate-950 aspect-video cursor-pointer shadow-md hover:shadow-lg hover:shadow-[#00E599]/10 transition-all"
+                title={`Click to view enlarged ${stage.toLowerCase()} photo: ${p.originalFileName || ''}`}
+              >
                 <AuthenticatedImage
                   src={`/api/work-entries/${entryId}/photos/file/${encodeURIComponent(p.storageKey)}`}
                   alt={p.originalFileName || 'Work photo'}
-                  className="w-full h-full object-cover"
+                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                 />
+                <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-1.5 text-white text-xs font-semibold backdrop-blur-[1px]">
+                  <Maximize2 className="w-4 h-4 text-[#00E599]" />
+                  <span>Enlarge</span>
+                </div>
                 <div className="absolute inset-x-0 bottom-0 p-1.5 bg-black/75 backdrop-blur-xs text-[10px] text-slate-300 truncate">
                   {p.originalFileName}
                 </div>
@@ -436,6 +456,14 @@ export const PhotoSection: React.FC<PhotoSectionProps> = ({
           )}
         </div>
       </div>
+      {/* Centered Enlarged Photo Lightbox Preview */}
+      <PhotoLightboxModal
+        isOpen={isLightboxOpen}
+        onClose={() => setIsLightboxOpen(false)}
+        entryId={entryId}
+        photos={stagePhotos}
+        initialIndex={selectedPhotoIndex}
+      />
     </div>
   );
 };
