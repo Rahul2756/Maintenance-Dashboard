@@ -70,6 +70,10 @@ import {
 } from './utils/storage';
 import { Loader2, CheckCircle2, Layers, BarChart3, Compass, FileSpreadsheet, Calendar, Sparkles } from 'lucide-react';
 import { ModuleSeparator } from './components/dashboard/ModuleSeparator';
+import { AuthProvider } from './context/AuthContext';
+import { LoginModal } from './components/auth/LoginModal';
+import { DailyWorkEntryModal } from './components/field/DailyWorkEntryModal';
+import { FieldWorkEntriesModule } from './components/field/FieldWorkEntriesModule';
 
 // Control visibility of the S-Curve completion forecast visual (Set to true to show again)
 const SHOW_FORECAST_VISUAL = true;
@@ -124,6 +128,12 @@ function DashboardContent() {
     setToast({ message, type });
     setTimeout(() => setToast(null), 4000);
   };
+
+  // Field Portal Integration States (Phase 8)
+  const [currentView, setCurrentView] = useState<'dashboard' | 'field_submissions'>('dashboard');
+  const [isWorkEntryModalOpen, setIsWorkEntryModalOpen] = useState<boolean>(false);
+  const [selectedEntryIdForPhotos, setSelectedEntryIdForPhotos] = useState<string | null>(null);
+  const [refreshFieldTrigger, setRefreshFieldTrigger] = useState<number>(0);
 
   // Selected row for cross-component highlighting
   const [selectedRow, setSelectedRow] = useState<ActualDPRRow | null>(null);
@@ -691,6 +701,12 @@ function DashboardContent() {
         onOpenUpload={() => setIsUploadOpen(true)}
         onExport={handleExportFullReport}
         isLoading={isLoading}
+        currentView={currentView}
+        onViewChange={(v) => setCurrentView(v)}
+        onOpenNewEntry={() => {
+          setSelectedEntryIdForPhotos(null);
+          setIsWorkEntryModalOpen(true);
+        }}
       />
 
       {/* 1.5 Dedicated Module Separator & Engineering Status Rail (Single Authoritative Header) */}
@@ -701,6 +717,20 @@ function DashboardContent() {
 
       {/* Main Content Workspace: Displays ONLY the Selected Module */}
       <main className="flex-1 px-4 lg:px-6 py-6 max-w-[1780px] w-full mx-auto space-y-6">
+        {currentView === 'field_submissions' ? (
+          <FieldWorkEntriesModule
+            onOpenNewEntry={() => {
+              setSelectedEntryIdForPhotos(null);
+              setIsWorkEntryModalOpen(true);
+            }}
+            onOpenEntryPhotos={(entryId) => {
+              setSelectedEntryIdForPhotos(entryId);
+              setIsWorkEntryModalOpen(true);
+            }}
+            refreshTrigger={refreshFieldTrigger}
+          />
+        ) : (
+          <>
 
         {/* =========================================================================
             MODULE 1: PROJECT OVERVIEW (Only displayed when activeModule === 'overview')
@@ -891,6 +921,8 @@ function DashboardContent() {
             />
           </section>
         )}
+        </>
+        )}
       </main>
 
       {/* Executive Footer */}
@@ -938,6 +970,18 @@ function DashboardContent() {
         kpis={kpis}
       />
 
+      {/* Field Portal Modals (Phase 8) */}
+      <LoginModal />
+      <DailyWorkEntryModal
+        isOpen={isWorkEntryModalOpen}
+        onClose={() => {
+          setIsWorkEntryModalOpen(false);
+          setSelectedEntryIdForPhotos(null);
+        }}
+        existingEntryId={selectedEntryIdForPhotos}
+        onEntryCreatedOrUpdated={() => setRefreshFieldTrigger((t) => t + 1)}
+      />
+
       {/* Floating Action Toast Notification */}
       {toast && (
         <div className="fixed bottom-6 right-6 z-50 flex items-center gap-2.5 px-4 py-3 rounded-xl bg-[#16181D] border border-cyan-500/40 text-cyan-300 shadow-2xl shadow-black/80 font-mono text-xs animate-fade-in">
@@ -951,9 +995,11 @@ function DashboardContent() {
 
 export function App() {
   return (
-    <FilterProvider>
-      <DashboardContent />
-    </FilterProvider>
+    <AuthProvider>
+      <FilterProvider>
+        <DashboardContent />
+      </FilterProvider>
+    </AuthProvider>
   );
 }
 

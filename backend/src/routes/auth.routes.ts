@@ -8,8 +8,12 @@ export const authRouter = Router();
 // Dedicated Brute-force Protection Rate Limiter for Login Attempts
 const loginRateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 10, // Max 10 attempts per 15 minutes per IP
+  max: process.env.NODE_ENV === 'production' ? 10 : 100, // Max 10 in prod, 100 in dev
   standardHeaders: true,
+
+
+
+  
   legacyHeaders: false,
   message: {
     success: false,

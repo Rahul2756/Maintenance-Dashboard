@@ -1,10 +1,11 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Sun, Moon } from 'lucide-react';
+import { Sun, Moon, HardHat } from 'lucide-react';
 import { useFilterContext, ModuleTab, dmyToIsoSafe } from '../../context/FilterContext';
 import { useTheme } from '../../context/ThemeContext';
 import { DPRMetadata } from '../../types/dpr';
 import { isoToDisplayDate, serialToIsoDate } from '../../utils/excelParser';
 import { ExcelUploadModule } from '../dashboard/ExcelUploadModule';
+import { AuthUserBadge } from '../auth/AuthUserBadge';
 
 export interface TopHeaderProps {
   metadata?: DPRMetadata;
@@ -15,6 +16,9 @@ export interface TopHeaderProps {
   onOpenUpload?: () => void;
   onExport?: () => void;
   isLoading?: boolean;
+  currentView?: 'dashboard' | 'field_submissions';
+  onViewChange?: (view: 'dashboard' | 'field_submissions') => void;
+  onOpenNewEntry?: () => void;
 }
 
 export const TopHeader: React.FC<TopHeaderProps> = ({
@@ -25,7 +29,10 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
   onExport,
   onOpenUpload,
   onReload,
-  isLoading
+  isLoading,
+  currentView = 'dashboard',
+  onViewChange,
+  onOpenNewEntry,
 }) => {
   const {
     side, setSide,
@@ -327,8 +334,9 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
         </div>
 
         {/* TIER 1.5: DATA SOURCE & EXCEL UPLOAD BAR */}
-        <div className="w-full px-6 lg:px-8 py-2 border-b border-white/10 bg-[#060D17]/80 backdrop-blur-md relative z-30">
+        <div className="w-full px-6 lg:px-8 py-2 border-b border-white/10 bg-[#060D17]/80 backdrop-blur-md relative z-30 flex flex-wrap items-center justify-between gap-4">
           <ExcelUploadModule onReload={onReload} onOpenUpload={onOpenUpload} isLoading={isLoading} />
+          <AuthUserBadge onOpenNewEntry={onOpenNewEntry || (() => {})} />
         </div>
 
         {/* TIER 2: NAVIGATION TABS + THEME SWITCHER */}
@@ -339,11 +347,14 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
 
             {/* Tab 1: Executive Summary */}
             <button
-              onClick={() => setActiveTab('overview')}
-              data-on-accent={isLight && activeTab === 'overview' ? 'true' : undefined}
-              className={`flex items-center gap-2.5 px-5 py-2.5 rounded-xl text-sm font-semibold transition-all cursor-pointer whitespace-nowrap ${getNavTabClass(activeTab === 'overview')}`}
+              onClick={() => {
+                onViewChange?.('dashboard');
+                setActiveTab('overview');
+              }}
+              data-on-accent={isLight && currentView === 'dashboard' && activeTab === 'overview' ? 'true' : undefined}
+              className={`flex items-center gap-2.5 px-5 py-2.5 rounded-xl text-sm font-semibold transition-all cursor-pointer whitespace-nowrap ${getNavTabClass(currentView === 'dashboard' && activeTab === 'overview')}`}
             >
-              <svg className={`w-4 h-4 ${getNavIconClass(activeTab === 'overview')}`} fill="currentColor" viewBox="0 0 20 20">
+              <svg className={`w-4 h-4 ${getNavIconClass(currentView === 'dashboard' && activeTab === 'overview')}`} fill="currentColor" viewBox="0 0 20 20">
                 <path d="M10.707 2.293a1 1 0 00-1.414 0l-7 7a1 1 0 001.414 1.414L4 10.414V17a1 1 0 001 1h2a1 1 0 001-1v-2a1 1 0 011-1h2a1 1 0 011 1v2a1 1 0 001 1h2a1 1 0 001-1v-6.586l.293.293a1 1 0 001.414-1.414l-7-7z" />
               </svg>
               <span>Executive Summary</span>
@@ -351,11 +362,14 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
 
             {/* Tab 2: Daily Analytics */}
             <button
-              onClick={() => setActiveTab('analytics')}
-              data-on-accent={isLight && activeTab === 'analytics' ? 'true' : undefined}
-              className={`flex items-center gap-2.5 px-5 py-2.5 rounded-xl text-sm font-semibold transition-all cursor-pointer whitespace-nowrap ${getNavTabClass(activeTab === 'analytics')}`}
+              onClick={() => {
+                onViewChange?.('dashboard');
+                setActiveTab('analytics');
+              }}
+              data-on-accent={isLight && currentView === 'dashboard' && activeTab === 'analytics' ? 'true' : undefined}
+              className={`flex items-center gap-2.5 px-5 py-2.5 rounded-xl text-sm font-semibold transition-all cursor-pointer whitespace-nowrap ${getNavTabClass(currentView === 'dashboard' && activeTab === 'analytics')}`}
             >
-              <svg className={`w-4 h-4 ${getNavIconClass(activeTab === 'analytics')}`} fill="currentColor" viewBox="0 0 24 24">
+              <svg className={`w-4 h-4 ${getNavIconClass(currentView === 'dashboard' && activeTab === 'analytics')}`} fill="currentColor" viewBox="0 0 24 24">
                 <rect x="3" y="12" width="4" height="9" rx="1" />
                 <rect x="10" y="7" width="4" height="14" rx="1" />
                 <rect x="17" y="3" width="4" height="18" rx="1" />
@@ -365,11 +379,14 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
 
             {/* Tab 3: Spatial / Strip Map */}
             <button
-              onClick={() => setActiveTab('spatial')}
-              data-on-accent={isLight && activeTab === 'spatial' ? 'true' : undefined}
-              className={`flex items-center gap-2.5 px-5 py-2.5 rounded-xl text-sm font-semibold transition-all cursor-pointer whitespace-nowrap ${getNavTabClass(activeTab === 'spatial')}`}
+              onClick={() => {
+                onViewChange?.('dashboard');
+                setActiveTab('spatial');
+              }}
+              data-on-accent={isLight && currentView === 'dashboard' && activeTab === 'spatial' ? 'true' : undefined}
+              className={`flex items-center gap-2.5 px-5 py-2.5 rounded-xl text-sm font-semibold transition-all cursor-pointer whitespace-nowrap ${getNavTabClass(currentView === 'dashboard' && activeTab === 'spatial')}`}
             >
-              <svg className={`w-4 h-4 ${getNavIconClass(activeTab === 'spatial')}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <svg className={`w-4 h-4 ${getNavIconClass(currentView === 'dashboard' && activeTab === 'spatial')}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7" />
               </svg>
               <span>Spatial / Strip Map</span>
@@ -377,14 +394,27 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
 
             {/* Tab 4: Chainage Logs & DPR */}
             <button
-              onClick={() => setActiveTab('logs')}
-              data-on-accent={isLight && (activeTab === 'logs' || activeTab === 'dpr') ? 'true' : undefined}
-              className={`flex items-center gap-2.5 px-5 py-2.5 rounded-xl text-sm font-semibold transition-all cursor-pointer whitespace-nowrap ${getNavTabClass(activeTab === 'logs' || activeTab === 'dpr')}`}
+              onClick={() => {
+                onViewChange?.('dashboard');
+                setActiveTab('logs');
+              }}
+              data-on-accent={isLight && currentView === 'dashboard' && (activeTab === 'logs' || activeTab === 'dpr') ? 'true' : undefined}
+              className={`flex items-center gap-2.5 px-5 py-2.5 rounded-xl text-sm font-semibold transition-all cursor-pointer whitespace-nowrap ${getNavTabClass(currentView === 'dashboard' && (activeTab === 'logs' || activeTab === 'dpr'))}`}
             >
-              <svg className={`w-4 h-4 ${getNavIconClass(activeTab === 'logs' || activeTab === 'dpr')}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <svg className={`w-4 h-4 ${getNavIconClass(currentView === 'dashboard' && (activeTab === 'logs' || activeTab === 'dpr'))}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
               </svg>
               <span>Chainage Logs & DPR</span>
+            </button>
+
+            {/* Tab 5: Field Submissions & Photos */}
+            <button
+              onClick={() => onViewChange?.('field_submissions')}
+              data-on-accent={isLight && currentView === 'field_submissions' ? 'true' : undefined}
+              className={`flex items-center gap-2.5 px-5 py-2.5 rounded-xl text-sm font-semibold transition-all cursor-pointer whitespace-nowrap ${getNavTabClass(currentView === 'field_submissions')}`}
+            >
+              <HardHat className={`w-4 h-4 ${getNavIconClass(currentView === 'field_submissions')}`} />
+              <span>Field Submissions & Photos</span>
             </button>
 
           </nav>
