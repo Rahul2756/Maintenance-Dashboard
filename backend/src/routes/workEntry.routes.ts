@@ -40,3 +40,10 @@ workEntryRouter.get('/:id', WorkEntryController.getEntryById);
  * @access  Authenticated (Team Lead own entry; Admin all)
  */
 workEntryRouter.put('/:id', WorkEntryController.updateEntry);
+
+/**
+ * @route   DELETE /api/work-entries/:id
+ * @desc    Soft delete an existing work entry with mandatory deletionReason & audit log
+ * @access  Authenticated (Team Lead own entry; Admin all)
+ */
+workEntryRouter.delete('/:id', WorkEntryController.deleteEntry);

@@ -88,6 +88,7 @@ export class WorkEntryService {
         $match: {
           projectId: new mongoose.Types.ObjectId(String(projectId)),
           activityName: activityName,
+          isDeleted: { $ne: true },
         },
       },
       {
@@ -263,6 +264,13 @@ export class WorkEntryService {
       }
     }
 
+    // Soft-deletion filter (Admin can optionally view deleted entries via ?includeDeleted=true)
+    if (queryParams.includeDeleted === 'true' && user.role === 'admin') {
+      // Admin requested deleted records included
+    } else {
+      filter.isDeleted = { $ne: true };
+    }
+
     // 2. Work Date or Date Range
     if (queryParams.workDate) {
       filter.workDate = queryParams.workDate;
@@ -364,6 +372,12 @@ export class WorkEntryService {
       throw err;
     }
 
+    if (entry.isDeleted && user.role !== 'admin') {
+      const err = new Error('Work entry has been deleted.');
+      (err as any).statusCode = 404;
+      throw err;
+    }
+
     // Team Lead ownership check (handles both populated and unpopulated teamLeadId)
     const ownerId = (entry.teamLeadId as any)?._id
       ? (entry.teamLeadId as any)._id.toString()
@@ -408,6 +422,12 @@ export class WorkEntryService {
     if (!entry) {
       const err = new Error('Work entry not found.');
       (err as any).statusCode = 404;
+      throw err;
+    }
+
+    if (entry.isDeleted) {
+      const err = new Error('Cannot edit a deleted work entry.');
+      (err as any).statusCode = 400;
       throw err;
     }
 
@@ -609,4 +629,119 @@ export class WorkEntryService {
       }
     });
   }
+
+  /**
+   * DELETE DAILY WORK ENTRY (Soft Delete)
+   * - Team Lead: Can delete own entries only
+   * - Admin: Can delete any entry
+   * - Mandatory deletionReason (min 5 chars)
+   * - Immutable Audit Log creation inside transaction
+   * - Dynamic recalculation of cumulative achievement
+   */
+  public static async deleteWorkEntry(
+    user: AuthUserPayload,
+    id: string,
+    deletionReason: string,
+    ipAddress?: string,
+    userAgent?: string
+  ): Promise<{ entry: DailyWorkEntryDocument; auditLogId: string; cumulativeAchievement: number }> {
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      const err = new Error('Invalid work entry ID format.');
+      (err as any).statusCode = 400;
+      throw err;
+    }
+
+    if (!deletionReason || typeof deletionReason !== 'string' || deletionReason.trim().length < 5) {
+      const err = new Error('A valid deletion reason of at least 5 characters is mandatory.');
+      (err as any).statusCode = 400;
+      throw err;
+    }
+
+    const entry = await DailyWorkEntry.findById(id).exec();
+    if (!entry) {
+      const err = new Error('Work entry not found.');
+      (err as any).statusCode = 404;
+      throw err;
+    }
+
+    if (entry.isDeleted) {
+      const err = new Error('Work entry has already been deleted.');
+      (err as any).statusCode = 400;
+      throw err;
+    }
+
+    // Role ownership authorization
+    if (user.role === 'team_lead' && entry.teamLeadId.toString() !== user.id) {
+      const err = new Error('Forbidden: Team Leads can only delete their own work entries.');
+      (err as any).statusCode = 403;
+      throw err;
+    }
+
+    let session: mongoose.ClientSession | null = null;
+    try {
+      session = await mongoose.startSession();
+      session.startTransaction();
+    } catch {
+      session = null;
+    }
+
+    try {
+      // 1. Create Immutable Audit Log for deletion
+      const auditLog = new WorkEntryAuditLog({
+        workEntryId: entry._id,
+        editedById: new mongoose.Types.ObjectId(user.id),
+        editorName: user.fullName,
+        editorRole: user.role,
+        editedAt: new Date(),
+        changedFields: ['isDeleted', 'deletionReason'],
+        previousValues: {
+          isDeleted: false,
+          deletionReason: null,
+        },
+        newValues: {
+          isDeleted: true,
+          deletionReason: deletionReason.trim(),
+        },
+        editReason: deletionReason.trim(),
+        ipAddress: ipAddress || null,
+        userAgent: userAgent || null,
+      });
+
+      // 2. Apply Soft Delete flags
+      entry.isDeleted = true;
+      entry.deletedAt = new Date();
+      entry.deletedById = new mongoose.Types.ObjectId(user.id);
+      entry.deletionReason = deletionReason.trim();
+
+      if (session) {
+        await auditLog.save({ session });
+        await entry.save({ session });
+        await session.commitTransaction();
+      } else {
+        await auditLog.save();
+        await entry.save();
+      }
+
+      const cumulativeAchievement = await this.getCumulativeAchievement(
+        entry.projectId,
+        entry.activityName
+      );
+
+      return {
+        entry,
+        auditLogId: auditLog._id.toString(),
+        cumulativeAchievement,
+      };
+    } catch (err) {
+      if (session) {
+        await session.abortTransaction().catch(() => {});
+      }
+      throw err;
+    } finally {
+      if (session) {
+        session.endSession().catch(() => {});
+      }
+    }
+  }
 }
+

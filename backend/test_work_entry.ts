@@ -790,6 +790,166 @@ async function runPhase5Tests() {
     assert('Project total corridor length is 75660m', projectRes.body?.data?.corridor?.totalLengthM === 75660);
 
     // -------------------------------------------------------------
+    // Test 19: Soft Deletion of Work Entry (Team Lead own entry)
+    // -------------------------------------------------------------
+    console.log('\n[Test 19] Soft deletion: validation & audit logging');
+    // Create dedicated entry for deletion testing
+    const deleteTargetRes = await dispatch({
+      method: 'POST',
+      url: '/api/work-entries',
+      token: lead1Token,
+      body: {
+        projectId: defaultProjectId,
+        workDate: '2026-11-28',
+        activityId: millingActivity._id.toString(),
+        side: 'LHS',
+        lane: 'F/L',
+        fromChainageM: 195000,
+        toChainageM: 196000,
+        widthM: 3.5,
+        depthMm: 50,
+        achievedToday: 3500,
+        remarks: 'Entry to be deleted',
+      },
+    });
+    const deleteTargetId = deleteTargetRes.body?.data?.entry?._id;
+    assert('Entry created for deletion test (HTTP 201)', deleteTargetRes.status === 201);
+
+    // Attempt delete without reason
+    const delNoReason = await dispatch({
+      method: 'DELETE',
+      url: `/api/work-entries/${deleteTargetId}`,
+      token: lead1Token,
+      body: {},
+    });
+    assert('Delete without reason rejected with HTTP 400', delNoReason.status === 400);
+
+    // Attempt delete with short reason (< 5 chars)
+    const delShortReason = await dispatch({
+      method: 'DELETE',
+      url: `/api/work-entries/${deleteTargetId}`,
+      token: lead1Token,
+      body: { deletionReason: 'bad' },
+    });
+    assert('Delete with short reason (< 5 chars) rejected with HTTP 400', delShortReason.status === 400);
+
+    // Valid soft delete by owner
+    const validDel = await dispatch({
+      method: 'DELETE',
+      url: `/api/work-entries/${deleteTargetId}`,
+      token: lead1Token,
+      body: { deletionReason: 'Mistakenly logged incorrect chainage segment' },
+    });
+    assert('Valid soft delete succeeds with HTTP 200', validDel.status === 200);
+    assert('Returned entry is marked isDeleted: true', validDel.body?.data?.entry?.isDeleted === true);
+    assert('Returned entry stores exact deletionReason', validDel.body?.data?.entry?.deletionReason === 'Mistakenly logged incorrect chainage segment');
+    assert('Returned entry has deletedById set to Lead 1', validDel.body?.data?.entry?.deletedById === lead1._id.toString());
+
+    // Verify audit log for soft delete
+    const delAudit = await WorkEntryAuditLog.findById(validDel.body?.data?.auditLogId).exec();
+    assert('Audit log record created for deletion', !!delAudit);
+    assert('Audit log changedFields includes "isDeleted"', delAudit?.changedFields.includes('isDeleted'));
+    assert('Audit log stores deletionReason as editReason', delAudit?.editReason === 'Mistakenly logged incorrect chainage segment');
+
+    // -------------------------------------------------------------
+    // Test 20: Cross-user deletion permissions (Lead 2 cannot delete Lead 1 entry)
+    // -------------------------------------------------------------
+    console.log('\n[Test 20] Cross-user deletion permissions');
+    // Create entry owned by Lead 1
+    const lead1EntryForAuth = await dispatch({
+      method: 'POST',
+      url: '/api/work-entries',
+      token: lead1Token,
+      body: {
+        projectId: defaultProjectId,
+        workDate: '2026-11-28',
+        activityId: millingActivity._id.toString(),
+        side: 'RHS',
+        lane: 'F/L',
+        fromChainageM: 197000,
+        toChainageM: 198000,
+        widthM: 3.5,
+        depthMm: 50,
+        achievedToday: 3500,
+      },
+    });
+    const authTestEntryId = lead1EntryForAuth.body?.data?.entry?._id;
+
+    // Lead 2 attempts to delete Lead 1 entry -> MUST be HTTP 403 Forbidden
+    const lead2DeleteLead1 = await dispatch({
+      method: 'DELETE',
+      url: `/api/work-entries/${authTestEntryId}`,
+      token: lead2Token,
+      body: { deletionReason: 'Malicious unauthorized deletion attempt' },
+    });
+    assert('Lead 2 is forbidden from deleting Lead 1 entry (HTTP 403)', lead2DeleteLead1.status === 403);
+    assert('Error message explicitly identifies forbidden action', lead2DeleteLead1.body?.error.includes('Forbidden'));
+
+    // Admin can delete Lead 1 entry -> Allowed
+    const adminDeleteLead1 = await dispatch({
+      method: 'DELETE',
+      url: `/api/work-entries/${authTestEntryId}`,
+      token: adminToken,
+      body: { deletionReason: 'Admin authorized removal for audit compliance' },
+    });
+    assert('Admin can soft delete any entry (HTTP 200)', adminDeleteLead1.status === 200);
+
+    // -------------------------------------------------------------
+    // Test 21: Soft-deleted entries excluded from active lists & cumulative totals
+    // -------------------------------------------------------------
+    console.log('\n[Test 21] Soft-deleted entries excluded from active queries');
+    // Lead 1 lists entries -> should NOT contain deleted entry
+    const lead1ListAfterDel = await dispatch({
+      method: 'GET',
+      url: '/api/work-entries',
+      token: lead1Token,
+    });
+    const containsDeleted = lead1ListAfterDel.body?.data?.some((e: any) => e._id === deleteTargetId);
+    assert('Active Lead 1 list excludes soft-deleted entry', containsDeleted === false);
+
+    // Lead 1 GET /api/work-entries/:id on deleted entry -> returns HTTP 404
+    const lead1GetDeleted = await dispatch({
+      method: 'GET',
+      url: `/api/work-entries/${deleteTargetId}`,
+      token: lead1Token,
+    });
+    assert('Team Lead cannot retrieve soft-deleted entry via GET /:id (HTTP 404)', lead1GetDeleted.status === 404);
+
+    // Admin query with includeDeleted=true can view soft-deleted entries
+    const adminIncludeDel = await dispatch({
+      method: 'GET',
+      url: '/api/work-entries?includeDeleted=true',
+      token: adminToken,
+    });
+    const adminFindsDeleted = adminIncludeDel.body?.data?.some((e: any) => e._id === deleteTargetId && e.isDeleted === true);
+    assert('Admin can review soft-deleted entries with includeDeleted=true', adminFindsDeleted === true);
+
+    // -------------------------------------------------------------
+    // Test 22: Chainage re-availability: no overlap conflict on deleted stretch
+    // -------------------------------------------------------------
+    console.log('\n[Test 22] Overlap conflict re-check: stretch is re-available after soft delete');
+    // Re-submit identical stretch (Ch. 195000 - 196000 on 2026-11-28, LHS F/L)
+    const reSubmitRes = await dispatch({
+      method: 'POST',
+      url: '/api/work-entries',
+      token: lead1Token,
+      body: {
+        projectId: defaultProjectId,
+        workDate: '2026-11-28',
+        activityId: millingActivity._id.toString(),
+        side: 'LHS',
+        lane: 'F/L',
+        fromChainageM: 195000,
+        toChainageM: 196000,
+        widthM: 3.5,
+        depthMm: 50,
+        achievedToday: 3500,
+        remarks: 'Re-submitted corrected stretch',
+      },
+    });
+    assert('Previously deleted stretch can be re-submitted without overlap conflict (HTTP 201)', reSubmitRes.status === 201);
+
+    // -------------------------------------------------------------
     // Summary
     // -------------------------------------------------------------
     console.log('\n================================================================');

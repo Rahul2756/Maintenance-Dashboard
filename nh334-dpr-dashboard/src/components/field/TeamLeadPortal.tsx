@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { DailyWorkEntryModal } from './DailyWorkEntryModal';
+import { DeleteConfirmationModal } from './DeleteConfirmationModal';
 import { AuthenticatedImage } from './AuthenticatedImage';
 import { PhotoLightboxModal } from './PhotoLightboxModal';
 import {
@@ -21,6 +22,7 @@ import {
   Route,
   UploadCloud,
   Edit3,
+  Trash2,
   Maximize2,
 } from 'lucide-react';
 
@@ -38,6 +40,9 @@ export const TeamLeadPortal: React.FC = () => {
   // Modals state
   const [isEntryModalOpen, setIsEntryModalOpen] = useState<boolean>(false);
   const [selectedEntryIdForPhotos, setSelectedEntryIdForPhotos] = useState<string | null>(null);
+  const [entryToEdit, setEntryToEdit] = useState<any | null>(null);
+  const [entryToDelete, setEntryToDelete] = useState<any | null>(null);
+  const [isDeleteModalOpen, setIsDeleteModalOpen] = useState<boolean>(false);
 
   // Expanded row details
   const [expandedEntryId, setExpandedEntryId] = useState<string | null>(null);
@@ -113,12 +118,25 @@ export const TeamLeadPortal: React.FC = () => {
 
   const handleOpenNewEntry = () => {
     setSelectedEntryIdForPhotos(null);
+    setEntryToEdit(null);
     setIsEntryModalOpen(true);
   };
 
   const handleCompletePhotos = (entryId: string) => {
     setSelectedEntryIdForPhotos(entryId);
+    setEntryToEdit(null);
     setIsEntryModalOpen(true);
+  };
+
+  const handleOpenEdit = (entry: any) => {
+    setSelectedEntryIdForPhotos(null);
+    setEntryToEdit(entry);
+    setIsEntryModalOpen(true);
+  };
+
+  const handleOpenDelete = (entry: any) => {
+    setEntryToDelete(entry);
+    setIsDeleteModalOpen(true);
   };
 
   return (
@@ -337,28 +355,36 @@ export const TeamLeadPortal: React.FC = () => {
                               </span>
                             )}
                           </td>
-                          <td className="py-3 px-4 text-right whitespace-nowrap space-x-2">
-                            {!isVerified && (
-                              <button
-                                onClick={() => handleCompletePhotos(entry._id)}
-                                className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/30 text-[11px] font-bold transition-colors cursor-pointer inline-flex items-center gap-1"
-                                title="Upload missing Before/After photos for this entry"
-                              >
-                                <UploadCloud className="w-3 h-3" />
-                                <span>Complete Photos</span>
-                              </button>
-                            )}
-
+                          <td className="py-3 px-4 text-right whitespace-nowrap space-x-1.5">
                             <button
                               onClick={() => toggleRowExpand(entry._id)}
-                              className="px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 text-slate-300 border border-white/10 text-[11px] font-semibold transition-colors cursor-pointer inline-flex items-center gap-1"
+                              className="px-2.5 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-slate-300 border border-white/10 text-xs font-semibold transition-colors cursor-pointer inline-flex items-center gap-1.5"
+                              title="View photo proof and engineering details"
                             >
                               <span>Photos & Details</span>
                               {isExpanded ? (
-                                <ChevronUp className="w-3 h-3 text-[#00E599]" />
+                                <ChevronUp className="w-3.5 h-3.5 text-[#00E599]" />
                               ) : (
-                                <ChevronDown className="w-3 h-3 text-slate-400" />
+                                <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
                               )}
+                            </button>
+
+                            <button
+                              onClick={() => handleOpenEdit(entry)}
+                              className="px-2.5 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/30 text-xs font-semibold transition-colors cursor-pointer inline-flex items-center gap-1.5"
+                              title="Edit this daily work entry"
+                            >
+                              <Edit3 className="w-3.5 h-3.5" />
+                              <span>Edit Entry</span>
+                            </button>
+
+                            <button
+                              onClick={() => handleOpenDelete(entry)}
+                              className="px-2.5 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 text-xs font-semibold transition-colors cursor-pointer inline-flex items-center gap-1.5"
+                              title="Delete this daily work entry (soft delete)"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              <span>Delete Entry</span>
                             </button>
                           </td>
                         </tr>
@@ -545,13 +571,26 @@ export const TeamLeadPortal: React.FC = () => {
         initialIndex={lightboxState.initialIndex}
       />
 
+      {/* Delete Confirmation Modal */}
+      <DeleteConfirmationModal
+        isOpen={isDeleteModalOpen}
+        onClose={() => {
+          setIsDeleteModalOpen(false);
+          setEntryToDelete(null);
+        }}
+        entry={entryToDelete}
+        onDeleted={fetchMyEntries}
+      />
+
       <DailyWorkEntryModal
         isOpen={isEntryModalOpen}
         onClose={() => {
           setIsEntryModalOpen(false);
           setSelectedEntryIdForPhotos(null);
+          setEntryToEdit(null);
         }}
         existingEntryId={selectedEntryIdForPhotos}
+        entryToEdit={entryToEdit}
         onEntryCreatedOrUpdated={fetchMyEntries}
       />
     </div>

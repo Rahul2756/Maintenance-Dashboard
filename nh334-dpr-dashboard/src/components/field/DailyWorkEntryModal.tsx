@@ -14,12 +14,15 @@ import {
   Check,
   RefreshCw,
   HardHat,
+  FileText,
+  Edit3,
 } from 'lucide-react';
 
 interface DailyWorkEntryModalProps {
   isOpen: boolean;
   onClose: () => void;
   existingEntryId?: string | null;
+  entryToEdit?: any | null;
   onEntryCreatedOrUpdated: () => void;
 }
 
@@ -27,6 +30,7 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
   isOpen,
   onClose,
   existingEntryId = null,
+  entryToEdit = null,
   onEntryCreatedOrUpdated,
 }) => {
   const { apiFetch, isAuthenticated, openLoginModal } = useAuth();
@@ -55,6 +59,8 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
   // Submission & Validation States
   const [isSubmittingEntry, setIsSubmittingEntry] = useState<boolean>(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [editReason, setEditReason] = useState<string>('');
+  const isEditing = !!entryToEdit;
 
   // Photo Status State for Step 2
   const [entrySummary, setEntrySummary] = useState<any>(null);
@@ -69,19 +75,43 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
       setFormError(null);
       setPhotosData(null);
       setEntrySummary(null);
+      setEditReason('');
       return;
     }
 
-    if (existingEntryId) {
+    if (entryToEdit) {
+      setCurrentStep(1);
+      setActiveEntryId(entryToEdit._id);
+      setWorkDate(entryToEdit.workDate);
+      setActivityId(entryToEdit.activityId?._id || entryToEdit.activityId);
+      setSide(entryToEdit.side);
+      setLane(entryToEdit.lane);
+      setFromChainageM(entryToEdit.fromChainageM);
+      setToChainageM(entryToEdit.toChainageM);
+      setWidthM(entryToEdit.widthM ?? '');
+      setDepthMm(entryToEdit.depthMm ?? '');
+      setAchievedToday(entryToEdit.achievedToday);
+      setRemarks(entryToEdit.remarks ?? '');
+      setEditReason('');
+      loadMasterData();
+    } else if (existingEntryId) {
       setActiveEntryId(existingEntryId);
       setCurrentStep(2);
       fetchPhotosForEntry(existingEntryId);
     } else {
       setCurrentStep(1);
       setActiveEntryId(null);
+      setWorkDate(new Date().toISOString().split('T')[0]);
+      setFromChainageM('');
+      setToChainageM('');
+      setWidthM('');
+      setDepthMm('');
+      setAchievedToday('');
+      setRemarks('');
+      setEditReason('');
       loadMasterData();
     }
-  }, [isOpen, existingEntryId]);
+  }, [isOpen, existingEntryId, entryToEdit]);
 
   // Load Master Data (Activities & Project Corridor)
   const loadMasterData = async () => {
@@ -164,7 +194,6 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
     setFormError(null);
 
     const payload: any = {
-      projectId: project?._id,
       workDate,
       activityId,
       side,
@@ -175,6 +204,10 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
       remarks: remarks.trim(),
     };
 
+    if (!isEditing && project?._id) {
+      payload.projectId = project._id;
+    }
+
     if (requiresWidth && widthM !== '') {
       payload.widthM = Number(widthM);
     }
@@ -182,26 +215,47 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
       payload.depthMm = Number(depthMm);
     }
 
+    if (isEditing && (!editReason || editReason.trim().length < 5)) {
+      setFormError('A valid reason for modification (at least 5 characters) is mandatory.');
+      setIsSubmittingEntry(false);
+      return;
+    }
+
     try {
-      const res = await apiFetch('/api/work-entries', {
-        method: 'POST',
-        body: JSON.stringify(payload),
-      });
+      if (isEditing) {
+        payload.editReason = editReason.trim();
+        const res = await apiFetch(`/api/work-entries/${entryToEdit._id}`, {
+          method: 'PUT',
+          body: JSON.stringify(payload),
+        });
 
-      const newEntry = res?.data?.entry;
-      if (!newEntry?._id) {
-        throw new Error('Server returned invalid entry data.');
+        const updatedEntry = res?.data?.entry;
+        setActiveEntryId(updatedEntry?._id || entryToEdit._id);
+        setEntrySummary(updatedEntry || entryToEdit);
+        onEntryCreatedOrUpdated();
+        setCurrentStep(2);
+        fetchPhotosForEntry(updatedEntry?._id || entryToEdit._id);
+      } else {
+        const res = await apiFetch('/api/work-entries', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+
+        const newEntry = res?.data?.entry;
+        if (!newEntry?._id) {
+          throw new Error('Server returned invalid entry data.');
+        }
+
+        // Success: Save active ID and advance to Photo Step without closing!
+        setActiveEntryId(newEntry._id);
+        setEntrySummary(newEntry);
+        setCurrentStep(2);
+        onEntryCreatedOrUpdated();
+        fetchPhotosForEntry(newEntry._id);
       }
-
-      // Success: Save active ID and advance to Photo Step without closing!
-      setActiveEntryId(newEntry._id);
-      setEntrySummary(newEntry);
-      setCurrentStep(2);
-      onEntryCreatedOrUpdated();
-      fetchPhotosForEntry(newEntry._id);
     } catch (err: any) {
       // Handles 409 Conflict (overlap) or 400 Bad Request
-      setFormError(err.message || 'Failed to submit work entry.');
+      setFormError(err.message || (isEditing ? 'Failed to update work entry.' : 'Failed to submit work entry.'));
     } finally {
       setIsSubmittingEntry(false);
     }
@@ -220,11 +274,17 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
             </div>
             <div>
               <h3 className="text-base font-bold text-white leading-tight">
-                {currentStep === 1 ? 'New Daily Work Entry' : 'Photo Upload & Verification Compliance'}
+                {currentStep === 1
+                  ? isEditing
+                    ? `Edit Daily Work Entry (${entryToEdit?.fromChainageText || ''})`
+                    : 'New Daily Work Entry'
+                  : 'Photo Upload & Verification Compliance'}
               </h3>
               <p className="text-xs text-slate-400">
                 {currentStep === 1
-                  ? 'Step 1: Progress submission & chainage overlap validation'
+                  ? isEditing
+                    ? 'Step 1: Modify submitted parameters with mandatory audit reason'
+                    : 'Step 1: Progress submission & chainage overlap validation'
                   : `Step 2: Before/After site verification for Entry #${activeEntryId?.slice(-6)}`}
               </p>
             </div>
@@ -444,6 +504,29 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
                 />
               </div>
 
+              {/* Mandatory Edit Reason for Editing */}
+              {isEditing && (
+                <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 space-y-1.5">
+                  <label className="block text-xs font-semibold text-amber-300 uppercase tracking-wider flex items-center gap-1.5">
+                    <FileText className="w-3.5 h-3.5 text-amber-400" />
+                    <span>Reason for Modification * (Required for Compliance Audit Trail)</span>
+                  </label>
+                  <input
+                    type="text"
+                    value={editReason}
+                    onChange={(e) => setEditReason(e.target.value)}
+                    placeholder="e.g. Corrected chainage starting point from field survey log..."
+                    required
+                    minLength={5}
+                    maxLength={500}
+                    className="w-full px-3 py-2 bg-[#141C2B] border border-amber-500/40 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:border-amber-400"
+                  />
+                  <p className="text-[11px] text-amber-300/70">
+                    This modification will be permanently logged in the compliance audit trail.
+                  </p>
+                </div>
+              )}
+
               {/* Submit Action */}
               <div className="pt-3 border-t border-white/10 flex justify-end gap-3">
                 <button
@@ -461,10 +544,10 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
                   {isSubmittingEntry ? (
                     <>
                       <Loader2 className="w-4 h-4 animate-spin" />
-                      <span>Validating Overlap & Saving...</span>
+                      <span>{isEditing ? 'Updating Entry & Auditing...' : 'Validating Overlap & Saving...'}</span>
                     </>
                   ) : (
-                    <span>Save Entry & Proceed to Photos →</span>
+                    <span>{isEditing ? 'Save Changes & Review Photos →' : 'Save Entry & Proceed to Photos →'}</span>
                   )}
                 </button>
               </div>

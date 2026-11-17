@@ -219,4 +219,60 @@ export class WorkEntryController {
       });
     }
   }
+
+  /**
+   * DELETE /api/work-entries/:id
+   * Soft deletes an existing work entry with mandatory deletionReason & audit log
+   */
+  public static async deleteEntry(
+    req: Request,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> {
+    try {
+      if (!req.user) {
+        res.status(401).json({
+          success: false,
+          error: 'Authentication required.',
+        });
+        return;
+      }
+
+      const entryId = String(req.params.id);
+      const deletionReason = String(req.body?.deletionReason || '');
+
+      if (!deletionReason || deletionReason.trim().length < 5) {
+        res.status(400).json({
+          success: false,
+          error: 'A valid deletion reason of at least 5 characters is mandatory.',
+        });
+        return;
+      }
+
+      const result = await WorkEntryService.deleteWorkEntry(
+        req.user,
+        entryId,
+        deletionReason,
+        req.ip,
+        req.headers['user-agent']
+      );
+
+      res.status(200).json({
+        success: true,
+        message: 'Work entry deleted successfully (soft deleted).',
+        data: {
+          entry: result.entry,
+          auditLogId: result.auditLogId,
+          cumulativeAchievement: result.cumulativeAchievement,
+        },
+      });
+    } catch (err: any) {
+      const statusCode = err.statusCode || 400;
+      res.status(statusCode).json({
+        success: false,
+        error: err.message || 'Failed to delete work entry.',
+      });
+    }
+  }
 }
+

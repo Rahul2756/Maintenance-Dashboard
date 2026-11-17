@@ -35,6 +35,10 @@ export interface IDailyWorkEntry {
   editCount: number;
   lastEditedById?: mongoose.Types.ObjectId | null;
   lastEditedAt?: Date | null;
+  isDeleted?: boolean;
+  deletedAt?: Date | null;
+  deletedById?: mongoose.Types.ObjectId | null;
+  deletionReason?: string | null;
   createdAt: Date;
   updatedAt: Date;
   // Virtuals
@@ -285,6 +289,25 @@ const DailyWorkEntrySchema = new Schema<IDailyWorkEntry, DailyWorkEntryModel>(
       type: Date,
       default: null,
     },
+    isDeleted: {
+      type: Boolean,
+      default: false,
+      index: true,
+    },
+    deletedAt: {
+      type: Date,
+      default: null,
+    },
+    deletedById: {
+      type: Schema.Types.ObjectId,
+      ref: 'User',
+      default: null,
+    },
+    deletionReason: {
+      type: String,
+      default: null,
+      trim: true,
+    },
   },
   {
     timestamps: true,
@@ -388,6 +411,7 @@ DailyWorkEntrySchema.statics.findOverlapConflict = async function (params: {
     lane: { $in: conflictingLanes },
     fromChainageM: { $lt: params.toChainageM },
     toChainageM: { $gt: params.fromChainageM },
+    isDeleted: { $ne: true },
   };
 
   if (params.excludeId) {
