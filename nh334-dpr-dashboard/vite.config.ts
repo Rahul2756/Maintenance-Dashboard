@@ -9,9 +9,6 @@ export default defineConfig({
     allowedHosts: true,
     host: '0.0.0.0',
     port: 5173,
-    hmr: {
-      clientPort: 443,
-    },
     proxy: {
       '/api': {
         target: 'http://localhost:5000',
