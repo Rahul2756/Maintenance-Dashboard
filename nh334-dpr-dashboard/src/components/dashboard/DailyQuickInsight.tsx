@@ -1082,7 +1082,7 @@ export const DailyQuickInsight: React.FC<DailyQuickInsightProps> = ({
                     key={row.id || `${row.date}-${row.activity}-${fromM}-${idx}`}
                     className="flex flex-col sm:flex-row sm:items-center justify-between p-2.5 rounded-xl bg-white/[0.02] hover:bg-white/[0.05] border border-white/5 hover:border-cyan-500/30 transition-all gap-2 text-xs font-mono"
                   >
-                    {/* Left: Date, Activity, Side & Lane */}
+                    {/* Left: Date, Activity, Side & Lane, Status Badge */}
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="text-slate-400 text-[11px] bg-white/5 px-1.5 py-0.5 rounded">
                         {row.date}
@@ -1101,6 +1101,21 @@ export const DailyQuickInsight: React.FC<DailyQuickInsightProps> = ({
                       <span className="text-slate-300 font-semibold bg-white/5 px-1.5 py-0.5 rounded text-[11px]">
                         {row.side} • {row.lane || 'MCW'}
                       </span>
+                      {row.status === 'PLANNED' && (
+                        <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-blue-950/80 text-blue-300 border border-blue-500/40">
+                          PLANNED
+                        </span>
+                      )}
+                      {row.status === 'PARTIALLY_COMPLETED' && (
+                        <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-amber-950/80 text-amber-300 border border-amber-500/40">
+                          PARTIAL ({row.achievementPercent || 0}%)
+                        </span>
+                      )}
+                      {row.status === 'COMPLETED' && (
+                        <span className="px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-emerald-950/80 text-emerald-300 border border-emerald-500/40">
+                          COMPLETED
+                        </span>
+                      )}
                       {row.isAnomaly && (
                         <span className="text-[10px] text-rose-300 bg-rose-950/50 border border-rose-500/30 px-1.5 py-0.5 rounded flex items-center gap-1">
                           <AlertTriangle className="w-2.5 h-2.5 text-rose-400" />
@@ -1109,19 +1124,27 @@ export const DailyQuickInsight: React.FC<DailyQuickInsightProps> = ({
                       )}
                     </div>
 
-                    {/* Middle: Chainage span & Output */}
-                    <div className="flex items-center gap-3 text-slate-300">
+                    {/* Middle: Chainage span & Output (Planned vs Achieved) */}
+                    <div className="flex items-center gap-3 text-slate-300 flex-wrap">
                       <span className="text-white font-bold">
                         {fromChFmt} <span className="text-slate-500 font-normal">→</span> {toChFmt}
                       </span>
                       <span className="text-slate-400 text-[11px]">
                         ({lenM.toLocaleString()} m)
                       </span>
-                      {row.achievedToday > 0 && (
-                        <span className="text-emerald-400 font-semibold text-[11px] hidden md:inline">
+                      {row.status === 'PLANNED' ? (
+                        <span className="text-blue-300 font-semibold text-[11px]">
+                          Plan: {formatFmt(row.plannedQty || 0, 1)} {row.unit || 'sqm'} (Pending Execution)
+                        </span>
+                      ) : row.status === 'PARTIALLY_COMPLETED' ? (
+                        <span className="text-amber-300 font-semibold text-[11px]">
+                          Ach: {formatFmt(row.achievedToday, 1)} / {formatFmt(row.plannedQty || 0, 1)} {row.unit || 'sqm'} (Pending: {formatFmt(row.pendingQty || 0, 1)})
+                        </span>
+                      ) : row.achievedToday > 0 ? (
+                        <span className="text-emerald-400 font-semibold text-[11px]">
                           {formatFmt(row.achievedToday, 1)} {row.unit || 'sqm'}
                         </span>
-                      )}
+                      ) : null}
                     </div>
 
                     {/* Right: Map Pin & View Photos Action Buttons */}

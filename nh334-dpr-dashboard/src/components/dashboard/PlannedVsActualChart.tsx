@@ -57,6 +57,10 @@ export const PlannedVsActualChart: React.FC<PlannedVsActualChartProps> = ({
     unit = 'Cum';
   }
 
+  const pendingValues = plannedValues.map((p, i) =>
+    Math.max(0, Math.round((p - (achievedValues[i] || 0)) * 100) / 100)
+  );
+
   // Dismiss frozen tooltip on click outside
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -142,11 +146,18 @@ export const PlannedVsActualChart: React.FC<PlannedVsActualChartProps> = ({
             <span style="font-weight: 600; color: ${tVal};">${val} ${p.seriesType === 'line' ? '%' : unit}</span>
           </div>`;
         });
+        const pVal = plannedValues[params[0].dataIndex] || 0;
+        const aVal = achievedValues[params[0].dataIndex] || 0;
+        const pct = pVal > 0 ? ((aVal / pVal) * 100).toFixed(1) : (aVal > 0 ? '100.0' : '0.0');
+        html += `<div style="margin-top: 6px; padding-top: 4px; border-top: 1px dashed ${tDiv}; display: flex; justify-content: space-between; gap: 16px; font-family: monospace;">
+          <span style="color: ${tLbl};">Achievement</span>
+          <span style="font-weight: 700; color: ${Number(pct) >= 100 ? '#10B981' : Number(pct) > 0 ? '#00e5ff' : '#94A3B8'};">${pct}%</span>
+        </div>`;
         return html;
       }
     },
     legend: {
-      data: ['Planned Target', 'Actual Achieved'],
+      data: ['Planned Target', 'Actual Achieved', 'Pending / Balance'],
       top: 0,
       right: 10,
       textStyle: {
@@ -154,7 +165,7 @@ export const PlannedVsActualChart: React.FC<PlannedVsActualChartProps> = ({
         fontSize: 11,
         fontFamily: 'Inter, sans-serif'
       },
-      itemGap: 16,
+      itemGap: 14,
       icon: 'roundRect'
     },
     grid: {
@@ -259,6 +270,31 @@ export const PlannedVsActualChart: React.FC<PlannedVsActualChartProps> = ({
           borderRadius: [4, 4, 0, 0]
         },
         data: achievedValues
+      },
+      {
+        name: 'Pending / Balance',
+        type: 'bar',
+        barMaxWidth: 18,
+        itemStyle: {
+          color: {
+            type: 'linear',
+            x: 0,
+            y: 0,
+            x2: 0,
+            y2: 1,
+            colorStops: isLight
+              ? [
+                  { offset: 0, color: '#FCD34D' },
+                  { offset: 1, color: '#F59E0B' }
+                ]
+              : [
+                  { offset: 0, color: 'rgba(245, 158, 11, 0.85)' },
+                  { offset: 1, color: 'rgba(217, 119, 6, 0.25)' }
+                ]
+          },
+          borderRadius: [4, 4, 0, 0]
+        },
+        data: pendingValues
       }
     ]
   };
@@ -354,6 +390,25 @@ export const PlannedVsActualChart: React.FC<PlannedVsActualChartProps> = ({
                 </span>
                 <span className="font-bold text-white">
                   {(achievedValues[frozenIndex] || 0).toLocaleString(undefined, { maximumFractionDigits: 1 })} {unit}
+                </span>
+              </div>
+              <div className="flex justify-between items-center gap-4">
+                <span className="text-slate-400 flex items-center gap-1.5">
+                  <span className="w-2.5 h-2.5 rounded-sm bg-amber-400 inline-block shrink-0 shadow-sm" />
+                  Pending / Balance
+                </span>
+                <span className="font-bold text-amber-300">
+                  {(pendingValues[frozenIndex] || 0).toLocaleString(undefined, { maximumFractionDigits: 1 })} {unit}
+                </span>
+              </div>
+              <div className="flex justify-between items-center gap-4 pt-1.5 border-t border-white/10">
+                <span className="text-slate-400">Achievement %</span>
+                <span className="font-bold text-emerald-400">
+                  {(plannedValues[frozenIndex] || 0) > 0
+                    ? `${(((achievedValues[frozenIndex] || 0) / (plannedValues[frozenIndex] || 1)) * 100).toFixed(1)}%`
+                    : (achievedValues[frozenIndex] || 0) > 0
+                    ? '100.0%'
+                    : '0.0%'}
                 </span>
               </div>
             </div>

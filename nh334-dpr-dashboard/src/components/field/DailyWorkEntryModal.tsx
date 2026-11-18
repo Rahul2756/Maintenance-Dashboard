@@ -18,6 +18,10 @@ import {
   Edit3,
   Plus,
   Trash2,
+  Camera,
+  ArrowLeft,
+  ArrowRight,
+  ShieldCheck,
 } from 'lucide-react';
 import { formatChainagePlus } from '../../utils/excelParser';
 
@@ -34,13 +38,39 @@ export interface WorkEntryDraft {
   achievedToday: number | '';
   remarks: string;
 
+  // Staged Lifecycle Tracking
+  entryStage?: 'BEFORE' | 'COMPLETED';
+  status?: 'PLANNED' | 'PARTIALLY_COMPLETED' | 'COMPLETED' | 'PENDING';
+
+  // Morning Planned Fields
+  plannedFromChainageM?: number | '';
+  plannedToChainageM?: number | '';
+  plannedLengthM?: number | '';
+  plannedWidthM?: number | '';
+  plannedDepthMm?: number | '';
+  plannedQty?: number | '';
+  plannedRemarks?: string;
+
+  // Evening Actual Execution Fields
+  actualFromChainageM?: number | '';
+  actualToChainageM?: number | '';
+  actualLengthM?: number | '';
+  actualWidthM?: number | '';
+  actualDepthMm?: number | '';
+  actualAchievedQty?: number | '';
+  actualRemarks?: string;
+
+  // Computed metrics
+  pendingQty?: number;
+  achievementPercent?: number;
+
   // Backend save tracking
   savedEntryId?: string;
   saveStatus: 'idle' | 'saving' | 'saved' | 'error';
   errorMessage?: string;
   savedEntry?: any;
 
-  // Photo & Compliance state for Step 2
+  // Photo & Compliance state
   photos: any[];
   verificationStatus: any;
   isLoadingPhotos?: boolean;
@@ -69,10 +99,23 @@ const createEmptyDraft = (date: string = '', defaultActivityId: string = ''): Wo
   lane: 'F/L',
   fromChainageM: '',
   toChainageM: '',
-  widthM: '',
+  widthM: 3.5,
   depthMm: '',
   achievedToday: '',
   remarks: '',
+  entryStage: 'BEFORE',
+  status: 'PLANNED',
+  plannedWidthM: 3.5,
+  plannedDepthMm: '',
+  plannedQty: '',
+  plannedRemarks: '',
+  actualFromChainageM: '',
+  actualToChainageM: '',
+  actualLengthM: '',
+  actualWidthM: 3.5,
+  actualDepthMm: '',
+  actualAchievedQty: '',
+  actualRemarks: '',
   saveStatus: 'idle',
   photos: [],
   verificationStatus: null,
@@ -87,7 +130,7 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
 }) => {
   const { apiFetch, isAuthenticated, openLoginModal } = useAuth();
 
-  // Workflow step: 1 = Entry Form(s), 2 = Photo Compliance per Entry
+  // Workflow step: 1 = Before Work Entry, 2 = After Work Entry
   const [currentStep, setCurrentStep] = useState<1 | 2>(1);
 
   // Master Data
@@ -106,6 +149,9 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
 
   // Unsaved Entry Removal Confirmation Modal
   const [entryIndexToRemove, setEntryIndexToRemove] = useState<number | null>(null);
+
+  // Morning Plan Saved Feedback
+  const [morningSavedSuccess, setMorningSavedSuccess] = useState<string | null>(null);
 
   // Load Master Data (Activities & Project Corridor)
   const loadMasterData = useCallback(async () => {
@@ -178,6 +224,7 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
       setGlobalFormError(null);
       setEditReason('');
       setEntryIndexToRemove(null);
+      setMorningSavedSuccess(null);
       return;
     }
 
@@ -186,7 +233,9 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
       const defaultActivityId = master?.acts?.[0]?._id || '';
 
       if (entryToEdit) {
-        setCurrentStep(1);
+        // If entry was in BEFORE/PLANNED stage, open directly in Evening Actual entry (Step 2)
+        const isMorningPlan = entryToEdit.status === 'PLANNED' || entryToEdit.entryStage === 'BEFORE';
+        setCurrentStep(isMorningPlan || entryToEdit.entryStage === 'COMPLETED' ? 2 : 1);
         setEntries([
           {
             localId: entryToEdit._id,
@@ -196,10 +245,28 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
             lane: entryToEdit.lane,
             fromChainageM: entryToEdit.fromChainageM,
             toChainageM: entryToEdit.toChainageM,
-            widthM: entryToEdit.widthM ?? '',
+            widthM: entryToEdit.widthM ?? 3.5,
             depthMm: entryToEdit.depthMm ?? '',
-            achievedToday: entryToEdit.achievedToday,
+            achievedToday: entryToEdit.achievedToday || '',
             remarks: entryToEdit.remarks ?? '',
+            entryStage: entryToEdit.entryStage || 'BEFORE',
+            status: entryToEdit.status || (isMorningPlan ? 'PLANNED' : 'COMPLETED'),
+            plannedFromChainageM: entryToEdit.plannedFromChainageM ?? entryToEdit.fromChainageM,
+            plannedToChainageM: entryToEdit.plannedToChainageM ?? entryToEdit.toChainageM,
+            plannedLengthM: entryToEdit.plannedLengthM ?? entryToEdit.lengthM,
+            plannedWidthM: entryToEdit.plannedWidthM ?? entryToEdit.widthM ?? 3.5,
+            plannedDepthMm: entryToEdit.plannedDepthMm ?? entryToEdit.depthMm ?? '',
+            plannedQty: entryToEdit.plannedQty ?? entryToEdit.calculatedQty ?? (entryToEdit.lengthM && entryToEdit.widthM ? entryToEdit.lengthM * entryToEdit.widthM : ''),
+            plannedRemarks: entryToEdit.plannedRemarks || entryToEdit.remarks || '',
+            actualFromChainageM: entryToEdit.actualFromChainageM ?? entryToEdit.fromChainageM,
+            actualToChainageM: entryToEdit.actualToChainageM ?? entryToEdit.toChainageM,
+            actualLengthM: entryToEdit.actualLengthM ?? entryToEdit.lengthM,
+            actualWidthM: entryToEdit.actualWidthM ?? entryToEdit.widthM ?? 3.5,
+            actualDepthMm: entryToEdit.actualDepthMm ?? entryToEdit.depthMm ?? '',
+            actualAchievedQty: entryToEdit.actualAchievedQty ?? (entryToEdit.achievedToday > 0 ? entryToEdit.achievedToday : ''),
+            actualRemarks: entryToEdit.actualRemarks || '',
+            pendingQty: entryToEdit.pendingQty,
+            achievementPercent: entryToEdit.achievementPercent,
             savedEntryId: entryToEdit._id,
             saveStatus: 'saved',
             savedEntry: entryToEdit,
@@ -208,8 +275,9 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
           },
         ]);
         setEditReason('');
+        fetchPhotosForEntry(entryToEdit._id, entryToEdit._id);
       } else if (existingEntryId) {
-        // Direct jump to photos inspection for an existing entry
+        // Direct jump to review/photos for an existing entry
         setCurrentStep(2);
         const singleDraft: WorkEntryDraft = {
           ...createEmptyDraft('', defaultActivityId),
@@ -219,7 +287,7 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
         setEntries([singleDraft]);
         fetchPhotosForEntry(singleDraft.localId, existingEntryId);
       } else {
-        // Fresh Multi-Entry Session
+        // Fresh Staged Entry Session
         setCurrentStep(1);
         const todayStr = new Date().toISOString().split('T')[0];
         setEntries([createEmptyDraft(todayStr, defaultActivityId)]);
@@ -237,7 +305,6 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
         return {
           ...draft,
           [field]: value,
-          // Clear error when user alters input
           errorMessage: field === 'errorMessage' ? value : undefined,
         };
       })
@@ -275,14 +342,11 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
         const bFrom = Number(b.fromChainageM);
         const bTo = Number(b.toChainageM);
 
-        // Check if on same date, same activity, and same side
         if (a.workDate === b.workDate && a.activityId === b.activityId && a.side === b.side) {
-          // Check lane overlap
           const laneConflict =
             a.lane === b.lane || a.lane === 'F/L & S/L' || b.lane === 'F/L & S/L';
 
           if (laneConflict) {
-            // Check chainage overlap
             const maxFrom = Math.max(aFrom, bFrom);
             const minTo = Math.min(aTo, bTo);
             if (maxFrom < minTo) {
@@ -295,27 +359,108 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
     return null;
   };
 
-  // Handle Saving all entries
-  const handleSaveAllEntries = async (e: React.FormEvent) => {
-    e.preventDefault();
+  // Ensures a Before-stage entry is persisted to backend and returns its _id
+  const ensureEntrySaved = async (localId: string): Promise<string | null> => {
+    const draft = entries.find((e) => e.localId === localId);
+    if (!draft) return null;
+    if (draft.savedEntryId) return draft.savedEntryId;
+
+    if (!draft.workDate || !draft.activityId || draft.fromChainageM === '' || draft.toChainageM === '') {
+      setGlobalFormError('Please fill in Work Date, Activity, and Chainages to enable photo upload.');
+      return null;
+    }
+
+    const fromM = Number(draft.fromChainageM);
+    const toM = Number(draft.toChainageM);
+    if (fromM >= toM) {
+      setGlobalFormError('To Chainage must be strictly greater than From Chainage.');
+      return null;
+    }
+    if (fromM < 130560 || toM > 206220) {
+      setGlobalFormError('Chainage values must lie within corridor (130560m - 206220m).');
+      return null;
+    }
+
+    const lenM = toM - fromM;
+    const widthM = draft.plannedWidthM !== undefined && draft.plannedWidthM !== '' ? Number(draft.plannedWidthM) : (draft.widthM !== '' ? Number(draft.widthM) : 3.5);
+    const depthMm = draft.plannedDepthMm !== undefined && draft.plannedDepthMm !== '' ? Number(draft.plannedDepthMm) : (draft.depthMm !== '' ? Number(draft.depthMm) : null);
+    const plannedQ = draft.plannedQty !== undefined && draft.plannedQty !== '' ? Number(draft.plannedQty) : 0;
+
+    const payload: any = {
+      projectId: project?._id,
+      workDate: draft.workDate,
+      activityId: draft.activityId,
+      side: draft.side,
+      lane: draft.lane,
+      fromChainageM: fromM,
+      toChainageM: toM,
+      widthM,
+      depthMm,
+      plannedFromChainageM: fromM,
+      plannedToChainageM: toM,
+      plannedLengthM: lenM,
+      plannedWidthM: widthM,
+      plannedDepthMm: depthMm,
+      plannedQty: plannedQ,
+      plannedRemarks: draft.remarks.trim(),
+      entryStage: 'BEFORE',
+      status: 'PLANNED',
+      achievedToday: 0,
+      remarks: draft.remarks.trim(),
+    };
+
+    try {
+      const res = await apiFetch('/api/work-entries', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+
+      const newEntry = res?.data?.entry;
+      if (newEntry?._id) {
+        setEntries((prev) =>
+          prev.map((e) =>
+            e.localId === localId
+              ? {
+                  ...e,
+                  savedEntryId: newEntry._id,
+                  savedEntry: newEntry,
+                  saveStatus: 'saved',
+                  entryStage: 'BEFORE',
+                  status: 'PLANNED',
+                  plannedWidthM: widthM,
+                  plannedDepthMm: depthMm ?? '',
+                  plannedQty: plannedQ,
+                  errorMessage: undefined,
+                }
+              : e
+          )
+        );
+        onEntryCreatedOrUpdated();
+        return newEntry._id;
+      }
+      return null;
+    } catch (err: any) {
+      setGlobalFormError(err.message || 'Failed to initialize entry record for photo upload.');
+      return null;
+    }
+  };
+
+  // EXPLICIT SAVE ACTION: Save Morning Planned Work (Persists to MongoDB with status: PLANNED)
+  const handleSaveMorningPlan = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
     if (!isAuthenticated) {
       openLoginModal();
       return;
     }
 
     setGlobalFormError(null);
+    setMorningSavedSuccess(null);
 
-    // 1. Validate mandatory fields on all entries
+    // 1. Validate mandatory fields for morning plan
     for (let i = 0; i < entries.length; i++) {
       const draft = entries[i];
-      if (
-        !draft.workDate ||
-        !draft.activityId ||
-        draft.fromChainageM === '' ||
-        draft.toChainageM === '' ||
-        draft.achievedToday === ''
-      ) {
-        setGlobalFormError(`Entry ${i + 1}: Please fill in all mandatory fields.`);
+      if (!draft.workDate || !draft.activityId || draft.fromChainageM === '' || draft.toChainageM === '') {
+        setGlobalFormError(`Entry ${i + 1}: Please fill in Work Date, Activity, Side, Lane, and Chainages.`);
         return;
       }
 
@@ -328,7 +473,7 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
       }
 
       if (fromM < 130560 || toM > 206220) {
-        setGlobalFormError(`Entry ${i + 1}: Chainage values must lie within project corridor (130560m – 206220m).`);
+        setGlobalFormError(`Entry ${i + 1}: Chainage values must lie within project corridor (130560m - 206220m).`);
         return;
       }
     }
@@ -340,87 +485,59 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
       return;
     }
 
-    // 3. Edit validation
-    if (isEditing && (!editReason || editReason.trim().length < 5)) {
-      setGlobalFormError('A valid reason for modification (at least 5 characters) is mandatory.');
-      return;
-    }
-
     setIsSubmittingAll(true);
 
     try {
-      if (isEditing) {
-        // Updating existing entry
-        const entry = entries[0];
-        const act = activities.find((a) => a._id === entry.activityId);
-        const reqWidth = act ? act.unit !== 'Nos.' : true;
-        const reqDepth = act ? Boolean(act.requiresDepth) : false;
+      const updatedEntries = [...entries];
+      let anyFailed = false;
+
+      for (let i = 0; i < updatedEntries.length; i++) {
+        const draft = updatedEntries[i];
+        const act = activities.find((a) => a._id === draft.activityId);
+        const fromM = Number(draft.fromChainageM);
+        const toM = Number(draft.toChainageM);
+        const lenM = toM - fromM;
+        const widthM = draft.plannedWidthM !== undefined && draft.plannedWidthM !== '' ? Number(draft.plannedWidthM) : (draft.widthM !== '' ? Number(draft.widthM) : 3.5);
+        const depthMm = draft.plannedDepthMm !== undefined && draft.plannedDepthMm !== '' ? Number(draft.plannedDepthMm) : (draft.depthMm !== '' ? Number(draft.depthMm) : (act?.requiresDepth ? 50 : null));
+
+        // Auto-compute plannedQty if empty
+        let plannedQty = draft.plannedQty !== undefined && draft.plannedQty !== '' ? Number(draft.plannedQty) : 0;
+        if (plannedQty <= 0 && lenM > 0 && widthM > 0) {
+          if (act?.unit === 'Nos.') {
+            plannedQty = 0;
+          } else if (act?.name.toLowerCase() === 'milling' || act?.name.toLowerCase() === 'tack coat' || act?.name.toLowerCase() === 'tackcoat') {
+            plannedQty = Math.round(lenM * widthM * 100) / 100;
+          } else if (act?.unit === 'Cum' || act?.name.toLowerCase() === 'dbm' || act?.name.toLowerCase() === 'bc') {
+            plannedQty = Math.round(lenM * widthM * ((depthMm || 50) / 1000) * 1000) / 1000;
+          } else {
+            plannedQty = Math.round(lenM * widthM * 100) / 100;
+          }
+        }
 
         const payload: any = {
-          editReason: editReason.trim(),
-          workDate: entry.workDate,
-          activityId: entry.activityId,
-          side: entry.side,
-          lane: entry.lane,
-          fromChainageM: Number(entry.fromChainageM),
-          toChainageM: Number(entry.toChainageM),
-          achievedToday: Number(entry.achievedToday),
-          remarks: entry.remarks.trim(),
+          projectId: project?._id,
+          workDate: draft.workDate,
+          activityId: draft.activityId,
+          side: draft.side,
+          lane: draft.lane,
+          fromChainageM: fromM,
+          toChainageM: toM,
+          widthM,
+          depthMm,
+          plannedFromChainageM: fromM,
+          plannedToChainageM: toM,
+          plannedLengthM: lenM,
+          plannedWidthM: widthM,
+          plannedDepthMm: depthMm,
+          plannedQty,
+          plannedRemarks: draft.remarks.trim(),
+          entryStage: 'BEFORE',
+          status: 'PLANNED',
+          achievedToday: 0,
+          remarks: draft.remarks.trim(),
         };
 
-        if (reqWidth && entry.widthM !== '') payload.widthM = Number(entry.widthM);
-        if (reqDepth && entry.depthMm !== '') payload.depthMm = Number(entry.depthMm);
-
-        const res = await apiFetch(`/api/work-entries/${entryToEdit._id}`, {
-          method: 'PUT',
-          body: JSON.stringify(payload),
-        });
-
-        const updatedEntry = res?.data?.entry || entryToEdit;
-        setEntries([
-          {
-            ...entry,
-            savedEntryId: updatedEntry._id,
-            savedEntry: updatedEntry,
-            saveStatus: 'saved',
-          },
-        ]);
-
-        onEntryCreatedOrUpdated();
-        setCurrentStep(2);
-        fetchPhotosForEntry(entry.localId, updatedEntry._id);
-      } else {
-        // Creating new entries independently
-        let anyFailed = false;
-        const updatedEntries = [...entries];
-
-        for (let i = 0; i < updatedEntries.length; i++) {
-          const draft = updatedEntries[i];
-
-          // If already saved in a previous attempt, skip to prevent duplicates
-          if (draft.savedEntryId) {
-            continue;
-          }
-
-          const act = activities.find((a) => a._id === draft.activityId);
-          const reqWidth = act ? act.unit !== 'Nos.' : true;
-          const reqDepth = act ? Boolean(act.requiresDepth) : false;
-
-          const payload: any = {
-            projectId: project?._id,
-            workDate: draft.workDate,
-            activityId: draft.activityId,
-            side: draft.side,
-            lane: draft.lane,
-            fromChainageM: Number(draft.fromChainageM),
-            toChainageM: Number(draft.toChainageM),
-            achievedToday: Number(draft.achievedToday),
-            remarks: draft.remarks.trim(),
-          };
-
-          if (reqWidth && draft.widthM !== '') payload.widthM = Number(draft.widthM);
-          if (reqDepth && draft.depthMm !== '') payload.depthMm = Number(draft.depthMm);
-
+        if (!draft.savedEntryId) {
           try {
             const res = await apiFetch('/api/work-entries', {
               method: 'POST',
@@ -428,48 +545,241 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
             });
 
             const newEntry = res?.data?.entry;
-            if (!newEntry?._id) {
-              throw new Error('Server returned invalid entry data.');
+            if (newEntry?._id) {
+              updatedEntries[i] = {
+                ...draft,
+                savedEntryId: newEntry._id,
+                savedEntry: newEntry,
+                saveStatus: 'saved',
+                entryStage: 'BEFORE',
+                status: 'PLANNED',
+                plannedWidthM: widthM,
+                plannedDepthMm: depthMm ?? '',
+                plannedQty,
+                errorMessage: undefined,
+              };
             }
-
-            updatedEntries[i] = {
-              ...draft,
-              savedEntryId: newEntry._id,
-              savedEntry: newEntry,
-              saveStatus: 'saved',
-              errorMessage: undefined,
-            };
           } catch (err: any) {
             anyFailed = true;
             updatedEntries[i] = {
               ...draft,
               saveStatus: 'error',
-              errorMessage: err.message || 'Failed to save entry.',
+              errorMessage: err.message || 'Failed to save planned work.',
             };
           }
-        }
-
-        setEntries(updatedEntries);
-
-        if (anyFailed) {
-          setGlobalFormError(
-            'Some entries could not be saved due to validation or chainage overlap conflicts. Please review the highlighted entry and retry.'
-          );
         } else {
-          // All entries saved successfully! Advance to Step 2
-          onEntryCreatedOrUpdated();
-          setCurrentStep(2);
+          // Idempotent update
+          try {
+            const res = await apiFetch(`/api/work-entries/${draft.savedEntryId}`, {
+              method: 'PUT',
+              body: JSON.stringify({
+                ...payload,
+                editReason: 'Updated morning planned work parameters',
+              }),
+            });
 
-          // Fetch photo status for all saved entries
-          updatedEntries.forEach((e) => {
-            if (e.savedEntryId) {
-              fetchPhotosForEntry(e.localId, e.savedEntryId);
+            if (res?.data?.entry) {
+              updatedEntries[i] = {
+                ...draft,
+                savedEntry: res.data.entry,
+                saveStatus: 'saved',
+                entryStage: 'BEFORE',
+                status: 'PLANNED',
+                plannedWidthM: widthM,
+                plannedDepthMm: depthMm ?? '',
+                plannedQty,
+                errorMessage: undefined,
+              };
             }
-          });
+          } catch (err: any) {
+            console.warn('Update plan warning:', err);
+          }
         }
       }
+
+      setEntries(updatedEntries);
+
+      if (anyFailed) {
+        setGlobalFormError(
+          'Some plans could not be saved due to validation or overlap conflicts. Please review highlighted entries.'
+        );
+      } else {
+        onEntryCreatedOrUpdated();
+        setMorningSavedSuccess(
+          'Morning Planned Work saved successfully! The plan is registered in MongoDB with status PLANNED. You can close this form now and return in the evening, or click below to enter actual work.'
+        );
+      }
     } catch (err: any) {
-      setGlobalFormError(err.message || 'Failed to save work entries.');
+      setGlobalFormError(err.message || 'Failed to save planned work.');
+    } finally {
+      setIsSubmittingAll(false);
+    }
+  };
+
+  // STEP 1 -> STEP 2: Transition from Page 1 (Before) to Page 2 (After)
+  const handleProceedToAfterStage = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isAuthenticated) {
+      openLoginModal();
+      return;
+    }
+
+    setGlobalFormError(null);
+
+    // Save morning plan first if any entry is not yet saved
+    const hasUnsaved = entries.some((e) => !e.savedEntryId);
+    if (hasUnsaved) {
+      await handleSaveMorningPlan();
+    }
+
+    // Advance to Step 2
+    setCurrentStep(2);
+    entries.forEach((e) => {
+      if (e.savedEntryId) {
+        fetchPhotosForEntry(e.localId, e.savedEntryId);
+      }
+    });
+  };
+
+  // STEP 2: Save & Finalize Completed Work Entries
+  const handleFinalizeAllEntries = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isAuthenticated) {
+      openLoginModal();
+      return;
+    }
+
+    setGlobalFormError(null);
+
+    // Validate completed dimensions on Page 2
+    for (let i = 0; i < entries.length; i++) {
+      const draft = entries[i];
+      const act = activities.find((a) => a._id === draft.activityId);
+      const requiresWidth = act ? act.unit !== 'Nos.' : true;
+      const requiresDepth = act ? Boolean(act.requiresDepth) : false;
+
+      const actualQty = draft.actualAchievedQty !== undefined && draft.actualAchievedQty !== ''
+        ? Number(draft.actualAchievedQty)
+        : (draft.achievedToday !== '' ? Number(draft.achievedToday) : -1);
+
+      if (actualQty < 0) {
+        setGlobalFormError(`Entry ${i + 1}: Please enter a valid non-negative Achieved Quantity.`);
+        return;
+      }
+
+      const actualWidth = draft.actualWidthM !== undefined && draft.actualWidthM !== ''
+        ? Number(draft.actualWidthM)
+        : (draft.widthM !== '' ? Number(draft.widthM) : 3.5);
+
+      if (requiresWidth && actualWidth <= 0) {
+        setGlobalFormError(`Entry ${i + 1}: Actual Width (m) is mandatory and must be greater than zero.`);
+        return;
+      }
+
+      const actualDepth = draft.actualDepthMm !== undefined && draft.actualDepthMm !== ''
+        ? Number(draft.actualDepthMm)
+        : (draft.depthMm !== '' ? Number(draft.depthMm) : null);
+
+      if (requiresDepth && (!actualDepth || actualDepth <= 0)) {
+        setGlobalFormError(`Entry ${i + 1}: Actual Depth (mm) is mandatory for ${act?.name}.`);
+        return;
+      }
+    }
+
+    // Edit Reason validation if editing an already COMPLETED entry
+    if (isEditing && entries[0]?.entryStage === 'COMPLETED' && (!editReason || editReason.trim().length < 5)) {
+      setGlobalFormError('A valid reason for modification (at least 5 characters) is mandatory.');
+      return;
+    }
+
+    setIsSubmittingAll(true);
+
+    try {
+      let anyFailed = false;
+      const updatedEntries = [...entries];
+
+      for (let i = 0; i < updatedEntries.length; i++) {
+        const draft = updatedEntries[i];
+        if (!draft.savedEntryId) continue;
+
+        const act = activities.find((a) => a._id === draft.activityId);
+        const requiresWidth = act ? act.unit !== 'Nos.' : true;
+        const requiresDepth = act ? Boolean(act.requiresDepth) : false;
+
+        const actualFrom = draft.actualFromChainageM !== undefined && draft.actualFromChainageM !== ''
+          ? Number(draft.actualFromChainageM)
+          : Number(draft.fromChainageM);
+        const actualTo = draft.actualToChainageM !== undefined && draft.actualToChainageM !== ''
+          ? Number(draft.actualToChainageM)
+          : Number(draft.toChainageM);
+        const actualWidth = draft.actualWidthM !== undefined && draft.actualWidthM !== ''
+          ? Number(draft.actualWidthM)
+          : (draft.widthM !== '' ? Number(draft.widthM) : 3.5);
+        const actualDepth = draft.actualDepthMm !== undefined && draft.actualDepthMm !== ''
+          ? Number(draft.actualDepthMm)
+          : (draft.depthMm !== '' ? Number(draft.depthMm) : null);
+        const actualQty = Number(draft.actualAchievedQty !== undefined && draft.actualAchievedQty !== ''
+          ? draft.actualAchievedQty
+          : draft.achievedToday);
+
+        const payload: any = {
+          entryStage: 'COMPLETED',
+          achievedToday: actualQty,
+          actualAchievedQty: actualQty,
+          actualFromChainageM: actualFrom,
+          actualToChainageM: actualTo,
+          actualLengthM: Math.max(0, actualTo - actualFrom),
+          actualWidthM: actualWidth,
+          actualDepthMm: actualDepth,
+          actualRemarks: (draft.actualRemarks || draft.remarks || '').trim(),
+          remarks: (draft.remarks || '').trim(),
+          editReason: editReason.trim() || 'Evening actual execution recording for morning plan',
+        };
+
+        if (requiresWidth) payload.widthM = actualWidth;
+        if (requiresDepth && actualDepth !== null) payload.depthMm = actualDepth;
+
+        try {
+          const res = await apiFetch(`/api/work-entries/${draft.savedEntryId}`, {
+            method: 'PUT',
+            body: JSON.stringify(payload),
+          });
+
+          const finalized = res?.data?.entry;
+          if (finalized) {
+            updatedEntries[i] = {
+              ...draft,
+              savedEntry: finalized,
+              entryStage: 'COMPLETED',
+              status: finalized.status,
+              achievedToday: finalized.achievedToday,
+              actualAchievedQty: finalized.actualAchievedQty,
+              pendingQty: finalized.pendingQty,
+              achievementPercent: finalized.achievementPercent,
+              saveStatus: 'saved',
+              errorMessage: undefined,
+            };
+          }
+        } catch (err: any) {
+          anyFailed = true;
+          updatedEntries[i] = {
+            ...draft,
+            saveStatus: 'error',
+            errorMessage: err.message || 'Failed to finalize work entry.',
+          };
+        }
+      }
+
+      setEntries(updatedEntries);
+
+      if (anyFailed) {
+        setGlobalFormError('Some entries could not be finalized. Please review errors and retry.');
+      } else {
+        onEntryCreatedOrUpdated();
+        onClose();
+      }
+    } catch (err: any) {
+      setGlobalFormError(err.message || 'Failed to finalize work entries.');
     } finally {
       setIsSubmittingAll(false);
     }
@@ -490,16 +800,14 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
               <h3 className="text-base font-bold text-white leading-tight">
                 {currentStep === 1
                   ? isEditing
-                    ? `Edit Daily Work Entry (${entryToEdit?.fromChainageText || ''})`
-                    : `Daily Work Entries (${entries.length} ${entries.length === 1 ? 'Location' : 'Locations'})`
-                  : `Photo Proofs & Verification (${entries.length} ${entries.length === 1 ? 'Entry' : 'Entries'})`}
+                    ? `Edit Morning Planned Work Details (${entries[0]?.workDate || ''})`
+                    : `Step 1 – Morning Planned Work Entry (${entries.length} ${entries.length === 1 ? 'Location' : 'Locations'})`
+                  : `Step 2 – Evening Actual Work Entry (${entries.length} ${entries.length === 1 ? 'Location' : 'Locations'})`}
               </h3>
               <p className="text-xs text-slate-400">
                 {currentStep === 1
-                  ? isEditing
-                    ? 'Step 1: Modify submitted parameters with mandatory audit reason'
-                    : 'Step 1: Record one or multiple work locations for joint inspection'
-                  : 'Step 2: Before & After photo verification and compliance proof'}
+                  ? 'Record planned corridor locations, dimensions, and upload morning before-work photo evidence'
+                  : 'Record actual executed chainage, dimensions, achieved quantity, and evening after-work photo evidence'}
               </p>
             </div>
           </div>
@@ -507,21 +815,25 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
           <div className="flex items-center gap-3">
             {/* Step Indicators */}
             <div className="hidden sm:flex items-center gap-2 text-xs font-semibold mr-2">
-              <span
-                className={`px-2.5 py-1 rounded-md ${
-                  currentStep === 1 ? 'bg-[#00E599] text-black font-bold' : 'bg-white/10 text-slate-400'
+              <button
+                type="button"
+                onClick={() => setCurrentStep(1)}
+                className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-colors cursor-pointer ${
+                  currentStep === 1 ? 'bg-[#00E599] text-black font-bold shadow-xs' : 'bg-white/10 text-slate-400 hover:text-white'
                 }`}
               >
-                1. Entry Details ({entries.length})
-              </span>
+                <span>1. Morning Plan ({entries.length})</span>
+              </button>
               <span className="text-slate-600">→</span>
-              <span
-                className={`px-2.5 py-1 rounded-md ${
-                  currentStep === 2 ? 'bg-[#00E599] text-black font-bold' : 'bg-white/10 text-slate-400'
+              <button
+                type="button"
+                onClick={() => setCurrentStep(2)}
+                className={`px-3 py-1.5 rounded-lg flex items-center gap-1.5 transition-colors cursor-pointer ${
+                  currentStep === 2 ? 'bg-[#00E599] text-black font-bold shadow-xs' : 'bg-white/10 text-slate-400 hover:text-white'
                 }`}
               >
-                2. Before/After Photos
-              </span>
+                <span>2. Evening Actual ({entries.length})</span>
+              </button>
             </div>
 
             <button
@@ -545,14 +857,12 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
           )}
 
           {/* =========================================================================
-              STEP 1: MULTI-ENTRY FORM CARDS
+              PAGE 1: BEFORE WORK ENTRY
               ========================================================================= */}
           {currentStep === 1 && (
-            <form onSubmit={handleSaveAllEntries} className="space-y-6">
+            <form onSubmit={handleProceedToAfterStage} className="space-y-6">
               {entries.map((draft, index) => {
                 const selectedActivity = activities.find((a) => a._id === draft.activityId);
-                const requiresWidth = selectedActivity ? selectedActivity.unit !== 'Nos.' : true;
-                const requiresDepth = selectedActivity ? Boolean(selectedActivity.requiresDepth) : false;
                 const calcLength =
                   typeof draft.fromChainageM === 'number' &&
                   typeof draft.toChainageM === 'number' &&
@@ -568,7 +878,7 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
                       draft.saveStatus === 'error'
                         ? 'bg-rose-950/20 border-rose-500/50 shadow-lg shadow-rose-900/10'
                         : draft.savedEntryId
-                        ? 'bg-emerald-950/20 border-emerald-500/30'
+                        ? 'bg-emerald-950/15 border-emerald-500/30'
                         : 'bg-[#0E1524] border-white/10 shadow-lg shadow-black/40'
                     }`}
                   >
@@ -583,13 +893,13 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
                         </h4>
                         {draft.savedEntryId && (
                           <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-300 text-[11px] font-semibold">
-                            <Check className="w-3 h-3 text-[#00E599]" /> Saved in Database
+                            <Check className="w-3 h-3 text-[#00E599]" /> Registered (ID: #{draft.savedEntryId.slice(-6)})
                           </span>
                         )}
                       </div>
 
                       <div className="flex items-center gap-2">
-                        {entries.length > 1 && !draft.savedEntryId && !isEditing && (
+                        {entries.length > 1 && !isEditing && (
                           <button
                             type="button"
                             onClick={() => setEntryIndexToRemove(index)}
@@ -610,7 +920,7 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
                       </div>
                     )}
 
-                    {/* Form Grid */}
+                    {/* Page 1 Form Grid: Location & Activity */}
                     <div className="space-y-4">
                       {/* Row 1: Date & Activity */}
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -622,9 +932,8 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
                             type="date"
                             value={draft.workDate}
                             onChange={(e) => updateDraftField(draft.localId, 'workDate', e.target.value)}
-                            disabled={!!draft.savedEntryId}
                             required
-                            className="w-full px-3 py-2 bg-[#141C2B] border border-white/15 rounded-xl text-sm text-white focus:outline-none focus:border-[#00E599] disabled:opacity-50"
+                            className="w-full px-3 py-2 bg-[#141C2B] border border-white/15 rounded-xl text-sm text-white focus:outline-none focus:border-[#00E599]"
                           />
                         </div>
 
@@ -635,9 +944,8 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
                           <select
                             value={draft.activityId}
                             onChange={(e) => updateDraftField(draft.localId, 'activityId', e.target.value)}
-                            disabled={!!draft.savedEntryId}
                             required
-                            className="w-full px-3 py-2 bg-[#141C2B] border border-white/15 rounded-xl text-sm text-white focus:outline-none focus:border-[#00E599] disabled:opacity-50"
+                            className="w-full px-3 py-2 bg-[#141C2B] border border-white/15 rounded-xl text-sm text-white focus:outline-none focus:border-[#00E599]"
                           >
                             {activities.map((a) => (
                               <option key={a._id} value={a._id} className="bg-slate-900 text-white">
@@ -657,25 +965,23 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
                           <div className="grid grid-cols-2 gap-2">
                             <button
                               type="button"
-                              disabled={!!draft.savedEntryId}
                               onClick={() => updateDraftField(draft.localId, 'side', 'LHS')}
                               className={`py-2 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
                                 draft.side === 'LHS'
                                   ? 'bg-[#00E599] text-black border-[#00E599]'
                                   : 'bg-[#141C2B] text-slate-300 border-white/10 hover:bg-white/5'
-                              } disabled:opacity-50`}
+                              }`}
                             >
                               LHS (Left Hand)
                             </button>
                             <button
                               type="button"
-                              disabled={!!draft.savedEntryId}
                               onClick={() => updateDraftField(draft.localId, 'side', 'RHS')}
                               className={`py-2 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
                                 draft.side === 'RHS'
                                   ? 'bg-[#00E599] text-black border-[#00E599]'
                                   : 'bg-[#141C2B] text-slate-300 border-white/10 hover:bg-white/5'
-                              } disabled:opacity-50`}
+                              }`}
                             >
                               RHS (Right Hand)
                             </button>
@@ -689,8 +995,7 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
                           <select
                             value={draft.lane}
                             onChange={(e) => updateDraftField(draft.localId, 'lane', e.target.value)}
-                            disabled={!!draft.savedEntryId}
-                            className="w-full px-3 py-2 bg-[#141C2B] border border-white/15 rounded-xl text-sm text-white focus:outline-none focus:border-[#00E599] disabled:opacity-50"
+                            className="w-full px-3 py-2 bg-[#141C2B] border border-white/15 rounded-xl text-sm text-white focus:outline-none focus:border-[#00E599]"
                           >
                             <option value="F/L" className="bg-slate-900">Fast Lane (F/L)</option>
                             <option value="S/L" className="bg-slate-900">Slow Lane (S/L)</option>
@@ -730,14 +1035,14 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
                                   e.target.value === '' ? '' : Number(e.target.value)
                                 )
                               }
-                              disabled={!!draft.savedEntryId}
-                              placeholder="e.g. 140000"
+                              placeholder="e.g. 131000"
                               min={130560}
                               max={206220}
                               required
-                              className="w-full px-3 py-2 bg-[#141C2B] border border-white/15 rounded-lg text-sm font-mono text-white focus:outline-none focus:border-[#00E599] disabled:opacity-50"
+                              className="w-full px-3 py-2 bg-[#141C2B] border border-white/15 rounded-xl text-sm font-mono text-white focus:outline-none focus:border-[#00E599]"
                             />
                           </div>
+
                           <div>
                             <label className="block text-[11px] text-slate-400 mb-1">
                               To Chainage (m) *{' '}
@@ -757,99 +1062,152 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
                                   e.target.value === '' ? '' : Number(e.target.value)
                                 )
                               }
-                              disabled={!!draft.savedEntryId}
-                              placeholder="e.g. 140200"
+                              placeholder="e.g. 131500"
                               min={130560}
                               max={206220}
                               required
-                              className="w-full px-3 py-2 bg-[#141C2B] border border-white/15 rounded-lg text-sm font-mono text-white focus:outline-none focus:border-[#00E599] disabled:opacity-50"
+                              className="w-full px-3 py-2 bg-[#141C2B] border border-white/15 rounded-xl text-sm font-mono text-white focus:outline-none focus:border-[#00E599]"
                             />
                           </div>
                         </div>
+
+                        {calcLength > 0 && (
+                          <div className="text-[11px] font-mono text-emerald-400 flex items-center gap-1.5 pt-1">
+                            <Check className="w-3.5 h-3.5" />
+                            <span>
+                              Continuous stretch: KM {formatChainagePlus(Number(draft.fromChainageM) / 1000)} to KM{' '}
+                              {formatChainagePlus(Number(draft.toChainageM) / 1000)} ({calcLength} metres)
+                            </span>
+                          </div>
+                        )}
                       </div>
 
-                      {/* Row 4: Dimensions & Achieved Today */}
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                        <div>
-                          <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">
-                            Width (m) {requiresWidth && '*'}
-                          </label>
-                          <input
-                            type="number"
-                            step="0.01"
-                            value={draft.widthM}
-                            onChange={(e) =>
-                              updateDraftField(
-                                draft.localId,
-                                'widthM',
-                                e.target.value === '' ? '' : Number(e.target.value)
-                              )
-                            }
-                            disabled={!requiresWidth || !!draft.savedEntryId}
-                            placeholder={requiresWidth ? 'e.g. 3.5' : 'N/A'}
-                            className="w-full px-3 py-2 bg-[#141C2B] border border-white/15 rounded-xl text-sm font-mono text-white focus:outline-none focus:border-[#00E599] disabled:opacity-40"
-                          />
-                        </div>
+                      {/* Row 3b: Morning Planned Work Dimensions & Quantity */}
+                      {selectedActivity && (
+                        <div className="p-3.5 rounded-xl bg-blue-950/20 border border-blue-500/30 space-y-3">
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="font-semibold text-blue-300 flex items-center gap-1.5">
+                              <Layers className="w-4 h-4 text-blue-400" /> Planned Parameters (Morning Plan)
+                            </span>
+                            <span className="text-blue-400 font-mono text-[11px] font-bold">
+                              Status: PLANNED
+                            </span>
+                          </div>
 
-                        <div>
-                          <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">
-                            Depth (mm) {requiresDepth && '*'}
-                          </label>
-                          <input
-                            type="number"
-                            value={draft.depthMm}
-                            onChange={(e) =>
-                              updateDraftField(
-                                draft.localId,
-                                'depthMm',
-                                e.target.value === '' ? '' : Number(e.target.value)
-                              )
-                            }
-                            disabled={!requiresDepth || !!draft.savedEntryId}
-                            placeholder={
-                              selectedActivity?.allowedDepthsMm?.length
-                                ? `${selectedActivity.allowedDepthsMm.join('/')} mm`
-                                : 'N/A'
-                            }
-                            className="w-full px-3 py-2 bg-[#141C2B] border border-white/15 rounded-xl text-sm font-mono text-white focus:outline-none focus:border-[#00E599] disabled:opacity-40"
-                          />
-                        </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                            <div>
+                              <label className="block text-[11px] text-slate-300 mb-1">
+                                Planned Width (m) *
+                              </label>
+                              <input
+                                type="number"
+                                step="0.01"
+                                value={draft.plannedWidthM !== undefined && draft.plannedWidthM !== '' ? draft.plannedWidthM : (draft.widthM !== '' ? draft.widthM : 3.5)}
+                                onChange={(e) => {
+                                  const val = e.target.value === '' ? '' : Number(e.target.value);
+                                  updateDraftField(draft.localId, 'plannedWidthM', val);
+                                  updateDraftField(draft.localId, 'widthM', val);
+                                }}
+                                placeholder="3.5"
+                                className="w-full px-3 py-2 bg-[#141C2B] border border-white/15 rounded-xl text-sm font-mono text-white focus:outline-none focus:border-[#00E599]"
+                              />
+                            </div>
 
-                        <div>
-                          <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">
-                            Achieved Qty ({selectedActivity?.unit || 'Qty'}) *
-                          </label>
-                          <input
-                            type="number"
-                            step="0.01"
-                            value={draft.achievedToday}
-                            onChange={(e) =>
-                              updateDraftField(
-                                draft.localId,
-                                'achievedToday',
-                                e.target.value === '' ? '' : Number(e.target.value)
-                              )
-                            }
-                            disabled={!!draft.savedEntryId}
-                            placeholder="e.g. 350"
-                            required
-                            className="w-full px-3 py-2 bg-[#141C2B] border border-white/15 rounded-xl text-sm font-mono text-white focus:outline-none focus:border-[#00E599] disabled:opacity-50"
-                          />
+                            <div>
+                              <label className="block text-[11px] text-slate-300 mb-1">
+                                Planned Depth (mm) {selectedActivity.requiresDepth ? '*' : '(Optional)'}
+                              </label>
+                              <input
+                                type="number"
+                                step="1"
+                                value={draft.plannedDepthMm !== undefined ? draft.plannedDepthMm : draft.depthMm}
+                                onChange={(e) => {
+                                  const val = e.target.value === '' ? '' : Number(e.target.value);
+                                  updateDraftField(draft.localId, 'plannedDepthMm', val);
+                                  updateDraftField(draft.localId, 'depthMm', val);
+                                }}
+                                placeholder={
+                                  selectedActivity?.allowedDepthsMm?.length
+                                    ? selectedActivity.allowedDepthsMm.join('/')
+                                    : 'N/A'
+                                }
+                                className="w-full px-3 py-2 bg-[#141C2B] border border-white/15 rounded-xl text-sm font-mono text-white focus:outline-none focus:border-[#00E599]"
+                              />
+                            </div>
+
+                            <div>
+                              <label className="block text-[11px] text-slate-300 mb-1">
+                                Planned Quantity ({selectedActivity.unit}) *
+                              </label>
+                              <input
+                                type="number"
+                                step="0.01"
+                                value={draft.plannedQty !== undefined && draft.plannedQty !== '' ? draft.plannedQty : ''}
+                                onChange={(e) =>
+                                  updateDraftField(
+                                    draft.localId,
+                                    'plannedQty',
+                                    e.target.value === '' ? '' : Number(e.target.value)
+                                  )
+                                }
+                                placeholder={
+                                  calcLength > 0
+                                    ? String(
+                                        selectedActivity.unit === 'Cum'
+                                          ? Math.round(calcLength * (Number(draft.plannedWidthM || draft.widthM || 3.5)) * ((Number(draft.plannedDepthMm || draft.depthMm || 50)) / 1000) * 1000) / 1000
+                                          : Math.round(calcLength * (Number(draft.plannedWidthM || draft.widthM || 3.5)) * 100) / 100
+                                      )
+                                    : 'Auto-calculated'
+                                }
+                                className="w-full px-3 py-2 bg-[#141C2B] border border-white/15 rounded-xl text-sm font-mono text-white focus:outline-none focus:border-[#00E599]"
+                              />
+                            </div>
+                          </div>
                         </div>
-                      </div>
+                      )}
 
                       {/* Remarks */}
                       <div>
                         <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">
-                          Remarks / Observations
+                          Remarks / Pre-Work Observations
                         </label>
                         <input
                           type="text"
                           value={draft.remarks}
                           onChange={(e) => updateDraftField(draft.localId, 'remarks', e.target.value)}
-                          disabled={!!draft.savedEntryId}
-                          placeholder="Optional notes or traffic handling details..."
-                          className="w-full px-3 py-2 bg-[#141C2B] border border-white/15 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:border-[#00E599] disabled:opacity-50"
+                          placeholder="Optional notes regarding surface condition, traffic diversions..."
+                          className="w-full px-3 py-2 bg-[#141C2B] border border-white/15 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:border-[#00E599]"
+                        />
+                      </div>
+
+                      {/* BEFORE WORK PHOTO UPLOAD SECTION ON PAGE 1 */}
+                      <div className="pt-2 border-t border-white/10 space-y-2">
+                        <div className="flex items-center justify-between">
+                          <div className="flex items-center gap-2">
+                            <Camera className="w-4 h-4 text-[#00E599]" />
+                            <span className="text-xs font-bold text-white uppercase tracking-wider">
+                              Before Work Photos & Evidence Category
+                            </span>
+                          </div>
+                          <span className="text-[11px] text-slate-400">
+                            Capture photographic proof before commencing operations
+                          </span>
+                        </div>
+
+                        <PhotoSection
+                          stage="BEFORE"
+                          entryId={draft.savedEntryId || ''}
+                          activityName={selectedActivity?.name}
+                          activityCode={selectedActivity?.code}
+                          photos={draft.photos || []}
+                          verification={draft.verificationStatus?.before || defaultStageVerification}
+                          onPhotosUpdated={() => {
+                            if (draft.savedEntryId) {
+                              fetchPhotosForEntry(draft.localId, draft.savedEntryId);
+                              onEntryCreatedOrUpdated();
+                            }
+                          }}
+                          onEnsureEntryId={() => ensureEntrySaved(draft.localId)}
                         />
                       </div>
                     </div>
@@ -874,8 +1232,388 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
                 </div>
               )}
 
+              {/* Morning Plan Saved Success Notice */}
+              {morningSavedSuccess && (
+                <div className="p-3.5 rounded-xl bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 text-xs flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2">
+                    <CheckCircle2 className="w-5 h-5 text-[#00E599] shrink-0" />
+                    <span>{morningSavedSuccess}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setMorningSavedSuccess(null)}
+                    className="text-xs text-slate-400 hover:text-white underline cursor-pointer"
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              )}
+
+              {/* Action Buttons for Page 1 */}
+              <div className="pt-4 border-t border-white/10 flex flex-wrap items-center justify-between gap-3">
+                <span className="text-xs text-slate-400">
+                  {entries.length} {entries.length === 1 ? 'work plan configured' : 'work plans configured'}
+                </span>
+
+                <div className="flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    className="px-4 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 text-sm font-semibold transition-colors cursor-pointer"
+                  >
+                    Done / Close
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleSaveMorningPlan}
+                    disabled={isSubmittingAll}
+                    className="px-5 py-2.5 rounded-xl bg-blue-600/30 hover:bg-blue-600/40 text-blue-300 border border-blue-500/40 font-bold text-sm tracking-wide transition-all shadow-md flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                  >
+                    {isSubmittingAll ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin text-blue-400" />
+                        <span>Saving Plan...</span>
+                      </>
+                    ) : (
+                      <>
+                        <span>💾 Save Planned Work (Morning)</span>
+                      </>
+                    )}
+                  </button>
+
+                  <button
+                    type="submit"
+                    disabled={isSubmittingAll}
+                    className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#00E599] to-[#00B377] hover:from-[#00F5A3] hover:to-[#00C583] text-black font-extrabold text-sm tracking-wide transition-all shadow-lg shadow-[#00E599]/20 flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                  >
+                    <span>Enter Evening Actual Work →</span>
+                  </button>
+                </div>
+              </div>
+            </form>
+          )}
+
+          {/* =========================================================================
+              PAGE 2: AFTER WORK ENTRY & COMPLETED DETAILS
+              ========================================================================= */}
+          {currentStep === 2 && (
+            <form onSubmit={handleFinalizeAllEntries} className="space-y-6">
+              {entries.map((draft, index) => {
+                const selectedActivity = activities.find((a) => a._id === draft.activityId);
+                const requiresWidth = selectedActivity ? selectedActivity.unit !== 'Nos.' : true;
+                const requiresDepth = selectedActivity ? Boolean(selectedActivity.requiresDepth) : false;
+                const calcLength =
+                  typeof draft.fromChainageM === 'number' &&
+                  typeof draft.toChainageM === 'number' &&
+                  draft.toChainageM > draft.fromChainageM
+                    ? draft.toChainageM - draft.fromChainageM
+                    : 0;
+
+                return (
+                  <div
+                    key={draft.localId}
+                    data-entry-card={index + 1}
+                    className="p-4 sm:p-5 rounded-2xl bg-[#0E1524] border border-white/10 space-y-4 shadow-lg shadow-black/40"
+                  >
+                    {/* 1. Locked Morning Planned Reference Card */}
+                    <div className="p-4 rounded-xl bg-blue-950/25 border border-blue-500/35 space-y-3">
+                      <div className="flex items-center justify-between pb-2 border-b border-blue-500/20 text-xs">
+                        <div className="flex items-center gap-2">
+                          <span className="px-2.5 py-0.5 rounded-full bg-blue-500/20 text-blue-300 font-bold text-[10px] uppercase font-mono tracking-wider">
+                            📋 Morning Planned Work (Reference - Locked)
+                          </span>
+                          <span className="font-bold text-white text-sm">
+                            {selectedActivity ? selectedActivity.name : 'Work Plan'}
+                          </span>
+                        </div>
+                        {draft.savedEntryId && (
+                          <span className="font-mono text-[11px] text-slate-400 bg-white/5 px-2 py-0.5 rounded border border-white/10">
+                            Entry ID: #{draft.savedEntryId.slice(-6)}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 text-xs font-mono">
+                        <div>
+                          <span className="text-[10px] uppercase text-slate-400 block font-sans font-semibold">Location:</span>
+                          <span className="text-white font-bold">{draft.workDate} &bull; {draft.side} &bull; {draft.lane}</span>
+                        </div>
+                        <div>
+                          <span className="text-[10px] uppercase text-slate-400 block font-sans font-semibold">Planned Stretch:</span>
+                          <span className="text-cyan-300 font-bold">
+                            Ch. {draft.plannedFromChainageM !== '' && draft.plannedFromChainageM !== undefined ? (Number(draft.plannedFromChainageM) / 1000).toFixed(3) : (Number(draft.fromChainageM) / 1000).toFixed(3)} → {draft.plannedToChainageM !== '' && draft.plannedToChainageM !== undefined ? (Number(draft.plannedToChainageM) / 1000).toFixed(3) : (Number(draft.toChainageM) / 1000).toFixed(3)} ({draft.plannedLengthM || calcLength}m)
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-[10px] uppercase text-slate-400 block font-sans font-semibold">Planned Dimensions:</span>
+                          <span className="text-slate-200">
+                            W: {draft.plannedWidthM || draft.widthM || 3.5}m | D: {draft.plannedDepthMm || draft.depthMm || 'N/A'}mm
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-[10px] uppercase text-slate-400 block font-sans font-semibold">Planned Target:</span>
+                          <span className="text-[#00E599] font-bold text-sm">
+                            {draft.plannedQty || calcLength * (Number(draft.plannedWidthM || draft.widthM || 3.5))} {selectedActivity?.unit}
+                          </span>
+                        </div>
+                      </div>
+
+                      {draft.remarks && (
+                        <div className="text-[11px] italic text-slate-400 bg-black/20 p-2 rounded-lg">
+                          Morning Note: {draft.remarks}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Entry Error Alert */}
+                    {draft.errorMessage && (
+                      <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs flex items-center gap-2">
+                        <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+                        <span>{draft.errorMessage}</span>
+                      </div>
+                    )}
+
+                    {/* 2. Evening Actual Execution Fields */}
+                    <div className="space-y-4 pt-1">
+                      <div className="flex items-center gap-2">
+                        <HardHat className="w-4 h-4 text-[#00E599]" />
+                        <h5 className="text-xs font-bold text-white uppercase tracking-wider">
+                          Evening Actual Work Execution
+                        </h5>
+                      </div>
+
+                      {/* Actual Chainage Span */}
+                      <div className="p-3.5 rounded-xl bg-white/5 border border-white/10 space-y-3">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="font-semibold text-slate-300 flex items-center gap-1.5">
+                            <Ruler className="w-4 h-4 text-[#00E599]" /> Actual Executed Chainage (Meters)
+                          </span>
+                          <span className="text-slate-400">
+                            Actual Length: <strong className="text-white font-mono">
+                              {Math.max(
+                                0,
+                                Number(draft.actualToChainageM !== '' && draft.actualToChainageM !== undefined ? draft.actualToChainageM : draft.toChainageM) -
+                                Number(draft.actualFromChainageM !== '' && draft.actualFromChainageM !== undefined ? draft.actualFromChainageM : draft.fromChainageM)
+                              )} m
+                            </strong>
+                          </span>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div>
+                            <label className="block text-[11px] text-slate-400 mb-1">
+                              Actual From Chainage (m) *{' '}
+                              <span className="text-cyan-400 font-mono">
+                                ({formatChainagePlus(Number(draft.actualFromChainageM !== '' && draft.actualFromChainageM !== undefined ? draft.actualFromChainageM : draft.fromChainageM) / 1000)})
+                              </span>
+                            </label>
+                            <input
+                              type="number"
+                              value={draft.actualFromChainageM !== undefined && draft.actualFromChainageM !== '' ? draft.actualFromChainageM : draft.fromChainageM}
+                              onChange={(e) =>
+                                updateDraftField(
+                                  draft.localId,
+                                  'actualFromChainageM',
+                                  e.target.value === '' ? '' : Number(e.target.value)
+                                )
+                              }
+                              placeholder="e.g. 174000"
+                              min={130560}
+                              max={206220}
+                              required
+                              className="w-full px-3 py-2 bg-[#141C2B] border border-white/15 rounded-xl text-sm font-mono text-white focus:outline-none focus:border-[#00E599]"
+                            />
+                          </div>
+
+                          <div>
+                            <label className="block text-[11px] text-slate-400 mb-1">
+                              Actual To Chainage (m) *{' '}
+                              <span className="text-cyan-400 font-mono">
+                                ({formatChainagePlus(Number(draft.actualToChainageM !== '' && draft.actualToChainageM !== undefined ? draft.actualToChainageM : draft.toChainageM) / 1000)})
+                              </span>
+                            </label>
+                            <input
+                              type="number"
+                              value={draft.actualToChainageM !== undefined && draft.actualToChainageM !== '' ? draft.actualToChainageM : draft.toChainageM}
+                              onChange={(e) =>
+                                updateDraftField(
+                                  draft.localId,
+                                  'actualToChainageM',
+                                  e.target.value === '' ? '' : Number(e.target.value)
+                                )
+                              }
+                              placeholder="e.g. 174700"
+                              min={130560}
+                              max={206220}
+                              required
+                              className="w-full px-3 py-2 bg-[#141C2B] border border-white/15 rounded-xl text-sm font-mono text-white focus:outline-none focus:border-[#00E599]"
+                            />
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Actual Dimensions: Width, Depth, Achieved Quantity */}
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                        {/* Actual Width */}
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">
+                            Actual Width (m) {requiresWidth ? '*' : '(Optional)'}
+                          </label>
+                          <input
+                            type="number"
+                            step="0.01"
+                            value={draft.actualWidthM !== undefined && draft.actualWidthM !== '' ? draft.actualWidthM : (draft.widthM !== '' ? draft.widthM : 3.5)}
+                            onChange={(e) => {
+                              const val = e.target.value === '' ? '' : Number(e.target.value);
+                              updateDraftField(draft.localId, 'actualWidthM', val);
+                              updateDraftField(draft.localId, 'widthM', val);
+                            }}
+                            disabled={!requiresWidth}
+                            placeholder={requiresWidth ? 'e.g. 3.5' : 'N/A (Nos.)'}
+                            required={requiresWidth}
+                            className="w-full px-3 py-2 bg-[#141C2B] border border-white/15 rounded-xl text-sm font-mono text-white focus:outline-none focus:border-[#00E599] disabled:opacity-40"
+                          />
+                        </div>
+
+                        {/* Actual Depth */}
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">
+                            Actual Depth (mm) {requiresDepth ? '*' : '(Optional)'}
+                          </label>
+                          <input
+                            type="number"
+                            step="1"
+                            value={draft.actualDepthMm !== undefined && draft.actualDepthMm !== '' ? draft.actualDepthMm : draft.depthMm}
+                            onChange={(e) => {
+                              const val = e.target.value === '' ? '' : Number(e.target.value);
+                              updateDraftField(draft.localId, 'actualDepthMm', val);
+                              updateDraftField(draft.localId, 'depthMm', val);
+                            }}
+                            disabled={!requiresDepth}
+                            placeholder={
+                              selectedActivity?.allowedDepthsMm?.length
+                                ? `${selectedActivity.allowedDepthsMm.join('/')} mm`
+                                : 'N/A'
+                            }
+                            required={requiresDepth}
+                            className="w-full px-3 py-2 bg-[#141C2B] border border-white/15 rounded-xl text-sm font-mono text-white focus:outline-none focus:border-[#00E599] disabled:opacity-40"
+                          />
+                        </div>
+
+                        {/* Actual Achieved Quantity */}
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">
+                            Actual Achieved Qty ({selectedActivity?.unit || 'Qty'}) *
+                          </label>
+                          <input
+                            type="number"
+                            step="0.01"
+                            value={draft.actualAchievedQty !== undefined && draft.actualAchievedQty !== '' ? draft.actualAchievedQty : draft.achievedToday}
+                            onChange={(e) => {
+                              const val = e.target.value === '' ? '' : Number(e.target.value);
+                              updateDraftField(draft.localId, 'actualAchievedQty', val);
+                              updateDraftField(draft.localId, 'achievedToday', val);
+                            }}
+                            placeholder="e.g. 2450"
+                            required
+                            className="w-full px-3 py-2 bg-[#141C2B] border border-white/15 rounded-xl text-sm font-mono text-white focus:outline-none focus:border-[#00E599]"
+                          />
+                        </div>
+                      </div>
+
+                      {/* Live Planned vs Actual Execution Comparison Preview */}
+                      <div className="p-3.5 rounded-xl bg-black/35 border border-white/10 grid grid-cols-2 sm:grid-cols-4 gap-3 text-center font-mono">
+                        <div>
+                          <span className="text-[10px] text-slate-400 uppercase font-sans font-semibold block">Planned Qty</span>
+                          <span className="text-white font-bold text-sm">
+                            {draft.plannedQty || '—'} {selectedActivity?.unit}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-[10px] text-slate-400 uppercase font-sans font-semibold block">Actual Achieved</span>
+                          <span className="text-[#00E599] font-bold text-sm">
+                            {draft.actualAchievedQty !== '' && draft.actualAchievedQty !== undefined ? draft.actualAchievedQty : (draft.achievedToday !== '' ? draft.achievedToday : '0')} {selectedActivity?.unit}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-[10px] text-slate-400 uppercase font-sans font-semibold block">Pending / Balance</span>
+                          <span className="text-amber-300 font-bold text-sm">
+                            {Math.max(0, (Number(draft.plannedQty) || 0) - (Number(draft.actualAchievedQty !== '' && draft.actualAchievedQty !== undefined ? draft.actualAchievedQty : draft.achievedToday) || 0))} {selectedActivity?.unit}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="text-[10px] text-slate-400 uppercase font-sans font-semibold block">Status Preview</span>
+                          <span className={`px-2 py-0.5 rounded text-[10px] font-bold inline-block mt-0.5 ${
+                            (Number(draft.actualAchievedQty !== '' && draft.actualAchievedQty !== undefined ? draft.actualAchievedQty : draft.achievedToday) || 0) >= (Number(draft.plannedQty) || 1)
+                              ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                              : (Number(draft.actualAchievedQty !== '' && draft.actualAchievedQty !== undefined ? draft.actualAchievedQty : draft.achievedToday) || 0) > 0
+                              ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                              : 'bg-blue-500/20 text-blue-300 border border-blue-500/40'
+                          }`}>
+                            {(Number(draft.actualAchievedQty !== '' && draft.actualAchievedQty !== undefined ? draft.actualAchievedQty : draft.achievedToday) || 0) >= (Number(draft.plannedQty) || 1)
+                              ? 'COMPLETED'
+                              : (Number(draft.actualAchievedQty !== '' && draft.actualAchievedQty !== undefined ? draft.actualAchievedQty : draft.achievedToday) || 0) > 0
+                              ? `PARTIAL (${Math.round(((Number(draft.actualAchievedQty !== '' && draft.actualAchievedQty !== undefined ? draft.actualAchievedQty : draft.achievedToday) || 0) / (Number(draft.plannedQty) || 1)) * 100)}%)`
+                              : 'PLANNED'}
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Remarks */}
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">
+                          Remarks / Post-Work Observations
+                        </label>
+                        <input
+                          type="text"
+                          value={draft.actualRemarks !== undefined ? draft.actualRemarks : draft.remarks}
+                          onChange={(e) => {
+                            updateDraftField(draft.localId, 'actualRemarks', e.target.value);
+                            updateDraftField(draft.localId, 'remarks', e.target.value);
+                          }}
+                          placeholder="Optional notes regarding completion, temperature, joint compaction..."
+                          className="w-full px-3 py-2 bg-[#141C2B] border border-white/15 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:border-[#00E599]"
+                        />
+                      </div>
+
+                      {/* AFTER WORK PHOTO UPLOAD SECTION ON PAGE 2 */}
+                      <div className="pt-2 border-t border-white/10 space-y-2">
+                        <div className="flex items-center justify-between">
+                          <div className="flex items-center gap-2">
+                            <Camera className="w-4 h-4 text-cyan-400" />
+                            <span className="text-xs font-bold text-white uppercase tracking-wider">
+                              After Work Photos & Evidence Category
+                            </span>
+                          </div>
+                          <span className="text-[11px] text-slate-400">
+                            Upload photographic evidence of completed work
+                          </span>
+                        </div>
+
+                        <PhotoSection
+                          stage="AFTER"
+                          entryId={draft.savedEntryId || ''}
+                          activityName={selectedActivity?.name}
+                          activityCode={selectedActivity?.code}
+                          photos={draft.photos || []}
+                          verification={draft.verificationStatus?.after || defaultStageVerification}
+                          onPhotosUpdated={() => {
+                            if (draft.savedEntryId) {
+                              fetchPhotosForEntry(draft.localId, draft.savedEntryId);
+                              onEntryCreatedOrUpdated();
+                            }
+                          }}
+                          onEnsureEntryId={() => ensureEntrySaved(draft.localId)}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+
               {/* Edit Reason when editing single entry */}
-              {isEditing && (
+              {isEditing && entries[0]?.entryStage === 'COMPLETED' && (
                 <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 space-y-1.5">
                   <label className="block text-xs font-semibold text-amber-300 uppercase tracking-wider flex items-center gap-1.5">
                     <FileText className="w-3.5 h-3.5 text-amber-400" />
@@ -885,23 +1623,25 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
                     type="text"
                     value={editReason}
                     onChange={(e) => setEditReason(e.target.value)}
-                    placeholder="e.g. Corrected chainage starting point from field survey log..."
+                    placeholder="e.g. Corrected measured width from QA inspection sheet..."
                     required
                     minLength={5}
                     maxLength={500}
                     className="w-full px-3 py-2 bg-[#141C2B] border border-amber-500/40 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:border-amber-400"
                   />
-                  <p className="text-[11px] text-amber-300/70">
-                    This modification will be permanently logged in the compliance audit trail.
-                  </p>
                 </div>
               )}
 
-              {/* Action Buttons */}
+              {/* Navigation Action Buttons for Page 2 */}
               <div className="pt-4 border-t border-white/10 flex items-center justify-between">
-                <span className="text-xs text-slate-400">
-                  {entries.length} {entries.length === 1 ? 'work location ready' : 'work locations ready in this session'}
-                </span>
+                <button
+                  type="button"
+                  onClick={() => setCurrentStep(1)}
+                  className="px-4 py-2.5 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 text-sm font-semibold transition-colors flex items-center gap-2 cursor-pointer"
+                >
+                  <ArrowLeft className="w-4 h-4" />
+                  <span>Back to Before Work Details</span>
+                </button>
 
                 <div className="flex gap-3">
                   <button
@@ -914,238 +1654,23 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
                   <button
                     type="submit"
                     disabled={isSubmittingAll}
-                    className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-[#00E599] to-[#00B377] hover:from-[#00F5A3] hover:to-[#00C583] text-black font-bold text-sm tracking-wide transition-all shadow-lg shadow-[#00E599]/20 flex items-center gap-2 cursor-pointer disabled:opacity-50"
+                    className="px-6 py-2.5 rounded-xl bg-gradient-to-r from-[#00E599] to-[#00B377] hover:from-[#00F5A3] hover:to-[#00C583] text-black font-extrabold text-sm tracking-wide transition-all shadow-lg shadow-[#00E599]/25 flex items-center gap-2 cursor-pointer disabled:opacity-50"
                   >
                     {isSubmittingAll ? (
                       <>
                         <Loader2 className="w-4 h-4 animate-spin" />
-                        <span>Validating & Saving {entries.length} Entries...</span>
+                        <span>Finalizing Submissions...</span>
                       </>
                     ) : (
-                      <span>
-                        {isEditing
-                          ? 'Save Changes & Review Photos →'
-                          : entries.length > 1
-                          ? `Save All ${entries.length} Entries & Proceed to Photos →`
-                          : 'Save Entry & Proceed to Photos →'}
-                      </span>
+                      <>
+                        <ShieldCheck className="w-4 h-4" />
+                        <span>Save & Finalize All Completed Work</span>
+                      </>
                     )}
                   </button>
                 </div>
               </div>
             </form>
-          )}
-
-          {/* =========================================================================
-              STEP 2: BEFORE & AFTER PHOTO COMPLIANCE PER ENTRY
-              ========================================================================= */}
-          {currentStep === 2 && (
-            <div className="space-y-6">
-              {/* Overall Multi-Entry Summary Header */}
-              <div className="p-4 rounded-2xl bg-slate-900 border border-white/10 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <FileCheck className="w-4 h-4 text-[#00E599]" />
-                    <h4 className="text-xs font-bold text-white uppercase tracking-wider">
-                      Submission Summary ({entries.length} {entries.length === 1 ? 'Entry' : 'Entries'})
-                    </h4>
-                  </div>
-                  <span className="text-[11px] text-slate-400 font-mono">
-                    {entries.filter((e) => e.verificationStatus?.isVerified).length} of {entries.length} Fully Verified
-                  </span>
-                </div>
-
-                {/* Summary Table */}
-                <div className="overflow-x-auto rounded-xl border border-white/10">
-                  <table className="w-full text-left text-xs">
-                    <thead className="bg-[#141C2B] text-slate-400 font-semibold border-b border-white/10">
-                      <tr>
-                        <th className="px-3 py-2.5">Entry #</th>
-                        <th className="px-3 py-2.5">Date</th>
-                        <th className="px-3 py-2.5">Activity</th>
-                        <th className="px-3 py-2.5">Side / Lane</th>
-                        <th className="px-3 py-2.5">Chainage Range</th>
-                        <th className="px-3 py-2.5">Length</th>
-                        <th className="px-3 py-2.5">Achieved Qty</th>
-                        <th className="px-3 py-2.5 text-center">Before Photos</th>
-                        <th className="px-3 py-2.5 text-center">After Photos</th>
-                        <th className="px-3 py-2.5 text-center">Compliance</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-white/5 font-mono">
-                      {entries.map((entry, idx) => {
-                        const act = activities.find((a) => a._id === entry.activityId);
-                        const len =
-                          typeof entry.fromChainageM === 'number' && typeof entry.toChainageM === 'number'
-                            ? entry.toChainageM - entry.fromChainageM
-                            : 0;
-                        const isVer = entry.verificationStatus?.isVerified;
-                        const beforeCount = entry.verificationStatus?.before?.uploadedCount ?? 0;
-                        const afterCount = entry.verificationStatus?.after?.uploadedCount ?? 0;
-
-                        return (
-                          <tr key={entry.localId} className="hover:bg-white/[0.02]">
-                            <td className="px-3 py-2 font-bold text-[#00E599]">Entry {idx + 1}</td>
-                            <td className="px-3 py-2 text-slate-300 font-sans">{entry.workDate}</td>
-                            <td className="px-3 py-2 text-white font-sans">{act?.name || 'Activity'}</td>
-                            <td className="px-3 py-2 text-slate-300">
-                              {entry.side} ({entry.lane})
-                            </td>
-                            <td className="px-3 py-2 text-cyan-300">
-                              {formatChainagePlus(Number(entry.fromChainageM) / 1000)} -{' '}
-                              {formatChainagePlus(Number(entry.toChainageM) / 1000)}
-                            </td>
-                            <td className="px-3 py-2 text-slate-300">{len} m</td>
-                            <td className="px-3 py-2 text-white font-bold">
-                              {entry.achievedToday} {act?.unit || ''}
-                            </td>
-                            <td className="px-3 py-2 text-center text-slate-300">
-                              {beforeCount > 0 ? (
-                                <span className="text-emerald-400 font-bold">{beforeCount} photos</span>
-                              ) : entry.verificationStatus?.before?.hasUnavailableReason ? (
-                                <span className="text-amber-400">Reason</span>
-                              ) : (
-                                <span className="text-slate-500">0</span>
-                              )}
-                            </td>
-                            <td className="px-3 py-2 text-center text-slate-300">
-                              {afterCount > 0 ? (
-                                <span className="text-emerald-400 font-bold">{afterCount} photos</span>
-                              ) : entry.verificationStatus?.after?.hasUnavailableReason ? (
-                                <span className="text-amber-400">Reason</span>
-                              ) : (
-                                <span className="text-slate-500">0</span>
-                              )}
-                            </td>
-                            <td className="px-3 py-2 text-center font-sans">
-                              {isVer ? (
-                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-300 text-[11px] font-bold">
-                                  <CheckCircle2 className="w-3 h-3 text-[#00E599]" /> Verified
-                                </span>
-                              ) : (
-                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500/20 text-amber-300 text-[11px] font-bold">
-                                  <AlertTriangle className="w-3 h-3 text-amber-400" /> Pending
-                                </span>
-                              )}
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-
-              {/* Photo Upload Section for Each Saved Entry */}
-              <div className="space-y-6">
-                {entries.map((entry, idx) => {
-                  const act = activities.find((a) => a._id === entry.activityId);
-                  const isVer = entry.verificationStatus?.isVerified;
-
-                  return (
-                    <div
-                      key={entry.localId}
-                      data-photo-card={idx + 1}
-                      className="p-4 sm:p-5 rounded-2xl bg-[#0E1524] border border-white/10 space-y-4 shadow-lg shadow-black/40"
-                    >
-                      {/* Entry Header Capsule */}
-                      <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-white/10 text-xs">
-                        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-                          <span className="px-2.5 py-1 rounded-lg bg-[#00E599]/20 border border-[#00E599]/40 text-[#00E599] font-mono font-bold text-xs uppercase tracking-wider">
-                            Entry {idx + 1}
-                          </span>
-                          <span className="font-bold text-white text-sm">
-                            {act?.name || 'Maintenance Activity'}
-                          </span>
-                          <span className="text-slate-400">
-                            • {entry.side} ({entry.lane}) • Ch. {entry.fromChainageM}m to {entry.toChainageM}m (
-                            {formatChainagePlus(Number(entry.fromChainageM) / 1000)} to{' '}
-                            {formatChainagePlus(Number(entry.toChainageM) / 1000)})
-                          </span>
-                          {entry.savedEntryId && (
-                            <span className="font-mono text-[11px] text-slate-500">
-                              (ID: #{entry.savedEntryId.slice(-6)})
-                            </span>
-                          )}
-                        </div>
-
-                        {/* Verification Status Pill */}
-                        <div>
-                          {isVer ? (
-                            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-xs font-bold">
-                              <CheckCircle2 className="w-4 h-4 text-[#00E599]" />
-                              <span>COMPLIANCE VERIFIED</span>
-                            </span>
-                          ) : (
-                            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-amber-500/20 border border-amber-500/40 text-amber-300 text-xs font-bold">
-                              <AlertTriangle className="w-4 h-4 text-amber-400" />
-                              <span>VERIFICATION PENDING</span>
-                            </span>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Photo Sections */}
-                      {entry.isLoadingPhotos && (!entry.photos || entry.photos.length === 0) ? (
-                        <div className="p-8 text-center text-slate-400 flex items-center justify-center gap-2">
-                          <Loader2 className="w-5 h-5 animate-spin text-[#00E599]" />
-                          <span>Loading photo records for Entry {idx + 1}...</span>
-                        </div>
-                      ) : entry.savedEntryId ? (
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                          {/* BEFORE WORK SECTION */}
-                          <PhotoSection
-                            stage="BEFORE"
-                            entryId={entry.savedEntryId}
-                            activityName={act?.name}
-                            activityCode={act?.code}
-                            photos={entry.photos}
-                            verification={entry.verificationStatus?.before || defaultStageVerification}
-                            onPhotosUpdated={() => {
-                              fetchPhotosForEntry(entry.localId, entry.savedEntryId!);
-                              onEntryCreatedOrUpdated();
-                            }}
-                          />
-
-                          {/* AFTER WORK SECTION */}
-                          <PhotoSection
-                            stage="AFTER"
-                            entryId={entry.savedEntryId}
-                            activityName={act?.name}
-                            activityCode={act?.code}
-                            photos={entry.photos}
-                            verification={entry.verificationStatus?.after || defaultStageVerification}
-                            onPhotosUpdated={() => {
-                              fetchPhotosForEntry(entry.localId, entry.savedEntryId!);
-                              onEntryCreatedOrUpdated();
-                            }}
-                          />
-                        </div>
-                      ) : (
-                        <div className="p-4 text-center text-rose-400 text-xs">
-                          Entry is not yet saved to the database.
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-
-              {/* Finish Actions */}
-              <div className="pt-4 border-t border-white/10 flex flex-wrap items-center justify-between gap-3">
-                <span className="text-xs text-slate-400">
-                  All work entries are securely saved in MongoDB. Photos can be reviewed or completed anytime from the Daily Submissions table.
-                </span>
-
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="px-6 py-2.5 rounded-xl bg-[#00E599] hover:bg-[#00F5A3] text-black text-sm font-bold transition-all shadow-md shadow-[#00E599]/20 cursor-pointer"
-                >
-                  Done / Close
-                </button>
-              </div>
-            </div>
           )}
         </div>
       </div>

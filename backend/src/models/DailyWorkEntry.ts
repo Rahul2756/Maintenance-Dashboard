@@ -10,6 +10,8 @@ export interface IGpsCoordinates {
   longitude: number;
 }
 
+export type WorkEntryStatus = 'PLANNED' | 'PARTIALLY_COMPLETED' | 'COMPLETED' | 'PENDING';
+
 export interface IDailyWorkEntry {
   _id: mongoose.Types.ObjectId;
   projectId: mongoose.Types.ObjectId;
@@ -21,12 +23,41 @@ export interface IDailyWorkEntry {
   unit: 'Sqm' | 'Cum' | 'Nos.' | 'Rmt';
   side: 'LHS' | 'RHS';
   lane: 'F/L' | 'S/L' | 'F/L & S/L';
+  
+  // Canonical fields for backward compatibility & queries
   fromChainageM: number;
   toChainageM: number;
   lengthM: number;
   widthM?: number | null;
   depthMm?: number | null;
   achievedToday: number;
+  entryStage?: 'BEFORE' | 'COMPLETED';
+  status: WorkEntryStatus;
+
+  // 1. Morning Planned Work
+  plannedFromChainageM: number;
+  plannedToChainageM: number;
+  plannedLengthM: number;
+  plannedWidthM?: number | null;
+  plannedDepthMm?: number | null;
+  plannedQty: number;
+  plannedRemarks?: string;
+  plannedSubmittedAt?: Date;
+
+  // 2. Evening Actual Work Execution
+  actualFromChainageM?: number | null;
+  actualToChainageM?: number | null;
+  actualLengthM?: number | null;
+  actualWidthM?: number | null;
+  actualDepthMm?: number | null;
+  actualAchievedQty?: number | null;
+  actualRemarks?: string;
+  actualSubmittedAt?: Date | null;
+
+  // 3. Computed Progress Metrics
+  pendingQty?: number | null;
+  achievementPercent?: number | null;
+
   calculatedQty?: number | null;
   varianceQty?: number | null;
   remarks?: string;
@@ -44,6 +75,10 @@ export interface IDailyWorkEntry {
   // Virtuals
   fromChainageText?: string;
   toChainageText?: string;
+  plannedFromChainageText?: string;
+  plannedToChainageText?: string;
+  actualFromChainageText?: string;
+  actualToChainageText?: string;
 }
 
 export interface DailyWorkEntryModel extends Model<IDailyWorkEntry> {
@@ -209,6 +244,7 @@ const DailyWorkEntrySchema = new Schema<IDailyWorkEntry, DailyWorkEntryModel>(
       default: null,
       validate: {
         validator: function (this: IDailyWorkEntry, v: number | null | undefined) {
+          if (this.entryStage === 'BEFORE' && (v === null || v === undefined)) return true;
           // Road Studs (Nos.) do not require width
           if (this.unit === 'Nos.') return true;
           return typeof v === 'number' && v > 0;
@@ -221,6 +257,7 @@ const DailyWorkEntrySchema = new Schema<IDailyWorkEntry, DailyWorkEntryModel>(
       default: null,
       validate: {
         validator: function (this: IDailyWorkEntry, v: number | null | undefined) {
+          if (this.entryStage === 'BEFORE' && (v === null || v === undefined)) return true;
           const depthRequiredActivities = ['milling', 'dbm', 'bc'];
           const isDepthRequired = depthRequiredActivities.includes(
             String(this.activityName || '').toLowerCase()
@@ -235,14 +272,18 @@ const DailyWorkEntrySchema = new Schema<IDailyWorkEntry, DailyWorkEntryModel>(
     },
     achievedToday: {
       type: Number,
-      required: [true, 'Achieved Today quantity is mandatory'],
+      default: 0,
       validate: [
         {
-          validator: (v: number) => typeof v === 'number' && v >= 0,
+          validator: function (this: IDailyWorkEntry, v: number) {
+            if (this.entryStage === 'BEFORE' && (v === null || v === undefined || v === 0)) return true;
+            return typeof v === 'number' && v >= 0;
+          },
           message: 'Achieved Today quantity cannot be negative',
         },
         {
           validator: function (this: IDailyWorkEntry, v: number) {
+            if (this.entryStage === 'BEFORE') return true;
             // Road Studs must be a whole-number count
             if (this.unit === 'Nos.') {
               return Number.isInteger(v);
@@ -252,6 +293,114 @@ const DailyWorkEntrySchema = new Schema<IDailyWorkEntry, DailyWorkEntryModel>(
           message: 'Road Studs achievement must be a whole-number count (integer)',
         },
       ],
+    },
+    entryStage: {
+      type: String,
+      enum: {
+        values: ['BEFORE', 'COMPLETED'],
+        message: '{VALUE} is not a valid entry stage. Must be BEFORE or COMPLETED',
+      },
+      default: 'BEFORE',
+      index: true,
+    },
+    status: {
+      type: String,
+      enum: {
+        values: ['PLANNED', 'PARTIALLY_COMPLETED', 'COMPLETED', 'PENDING'],
+        message: '{VALUE} is not a valid work entry status',
+      },
+      default: 'PLANNED',
+      index: true,
+    },
+
+    // 1. Morning Planned Work Fields
+    plannedFromChainageM: {
+      type: Number,
+      default: function (this: IDailyWorkEntry) {
+        return this.fromChainageM;
+      },
+    },
+    plannedToChainageM: {
+      type: Number,
+      default: function (this: IDailyWorkEntry) {
+        return this.toChainageM;
+      },
+    },
+    plannedLengthM: {
+      type: Number,
+      default: function (this: IDailyWorkEntry) {
+        return this.lengthM || Math.max(0, (this.toChainageM || 0) - (this.fromChainageM || 0));
+      },
+    },
+    plannedWidthM: {
+      type: Number,
+      default: null,
+    },
+    plannedDepthMm: {
+      type: Number,
+      default: null,
+    },
+    plannedQty: {
+      type: Number,
+      default: 0,
+      min: [0, 'Planned quantity cannot be negative'],
+    },
+    plannedRemarks: {
+      type: String,
+      default: '',
+      trim: true,
+      maxlength: [500, 'Planned remarks cannot exceed 500 characters'],
+    },
+    plannedSubmittedAt: {
+      type: Date,
+      default: Date.now,
+    },
+
+    // 2. Evening Actual Work Execution Fields
+    actualFromChainageM: {
+      type: Number,
+      default: null,
+    },
+    actualToChainageM: {
+      type: Number,
+      default: null,
+    },
+    actualLengthM: {
+      type: Number,
+      default: null,
+    },
+    actualWidthM: {
+      type: Number,
+      default: null,
+    },
+    actualDepthMm: {
+      type: Number,
+      default: null,
+    },
+    actualAchievedQty: {
+      type: Number,
+      default: 0,
+      min: [0, 'Actual achieved quantity cannot be negative'],
+    },
+    actualRemarks: {
+      type: String,
+      default: '',
+      trim: true,
+      maxlength: [500, 'Actual remarks cannot exceed 500 characters'],
+    },
+    actualSubmittedAt: {
+      type: Date,
+      default: null,
+    },
+
+    // 3. Computed Progress Metrics
+    pendingQty: {
+      type: Number,
+      default: null,
+    },
+    achievementPercent: {
+      type: Number,
+      default: null,
     },
     calculatedQty: {
       type: Number,
@@ -326,38 +475,132 @@ DailyWorkEntrySchema.virtual('toChainageText').get(function (this: IDailyWorkEnt
   return typeof this.toChainageM === 'number' ? formatChainageM(this.toChainageM) : '';
 });
 
-// Method to calculate lengthM, calculatedQty, and varianceQty
+DailyWorkEntrySchema.virtual('plannedFromChainageText').get(function (this: IDailyWorkEntry) {
+  return typeof this.plannedFromChainageM === 'number' ? formatChainageM(this.plannedFromChainageM) : '';
+});
+
+DailyWorkEntrySchema.virtual('plannedToChainageText').get(function (this: IDailyWorkEntry) {
+  return typeof this.plannedToChainageM === 'number' ? formatChainageM(this.plannedToChainageM) : '';
+});
+
+DailyWorkEntrySchema.virtual('actualFromChainageText').get(function (this: IDailyWorkEntry) {
+  return typeof this.actualFromChainageM === 'number' ? formatChainageM(this.actualFromChainageM) : '';
+});
+
+DailyWorkEntrySchema.virtual('actualToChainageText').get(function (this: IDailyWorkEntry) {
+  return typeof this.actualToChainageM === 'number' ? formatChainageM(this.actualToChainageM) : '';
+});
+
+// Method to calculate lengthM, calculatedQty, varianceQty, and planned/actual lifecycle synchronization
 DailyWorkEntrySchema.methods.recalculateMetrics = function (this: IDailyWorkEntry) {
-  // 1. Calculate Length strictly from Chainages
-  if (typeof this.fromChainageM === 'number' && typeof this.toChainageM === 'number') {
-    this.lengthM = Math.max(0, this.toChainageM - this.fromChainageM);
+  // 1. Calculate Planned Length
+  if (typeof this.plannedFromChainageM === 'number' && typeof this.plannedToChainageM === 'number') {
+    this.plannedLengthM = Math.max(0, this.plannedToChainageM - this.plannedFromChainageM);
   }
 
-  // 2. Compute Reference Metric calculatedQty (Never overwrites achievedToday)
+  // 2. Synchronize Canonical Chainages & Dimensions
+  if (typeof this.actualFromChainageM === 'number' && typeof this.actualToChainageM === 'number' && this.actualToChainageM > this.actualFromChainageM) {
+    this.actualLengthM = this.actualToChainageM - this.actualFromChainageM;
+    this.fromChainageM = this.actualFromChainageM;
+    this.toChainageM = this.actualToChainageM;
+    this.lengthM = this.actualLengthM;
+  } else if (typeof this.plannedFromChainageM === 'number' && typeof this.plannedToChainageM === 'number') {
+    this.fromChainageM = this.plannedFromChainageM;
+    this.toChainageM = this.plannedToChainageM;
+    this.lengthM = this.plannedLengthM || Math.max(0, this.toChainageM - this.fromChainageM);
+  } else if (typeof this.fromChainageM === 'number' && typeof this.toChainageM === 'number') {
+    this.lengthM = Math.max(0, this.toChainageM - this.fromChainageM);
+    if (!this.plannedFromChainageM) this.plannedFromChainageM = this.fromChainageM;
+    if (!this.plannedToChainageM) this.plannedToChainageM = this.toChainageM;
+    if (!this.plannedLengthM) this.plannedLengthM = this.lengthM;
+  }
+
+  // 3. Synchronize Width and Depth from Actual (if entered) or Planned
+  if (typeof this.actualWidthM === 'number' && this.actualWidthM > 0) {
+    this.widthM = this.actualWidthM;
+  } else if (typeof this.plannedWidthM === 'number' && this.plannedWidthM > 0 && !this.widthM) {
+    this.widthM = this.plannedWidthM;
+  }
+
+  if (typeof this.actualDepthMm === 'number' && this.actualDepthMm > 0) {
+    this.depthMm = this.actualDepthMm;
+  } else if (typeof this.plannedDepthMm === 'number' && this.plannedDepthMm > 0 && !this.depthMm) {
+    this.depthMm = this.plannedDepthMm;
+  }
+
+  // 4. Compute Reference Metric calculatedQty for Planned Dimensions
   const act = String(this.activityName || '').toLowerCase();
-  const width = this.widthM || 0;
-  const depthMm = this.depthMm || 0;
-  const length = this.lengthM || 0;
+  const width = this.widthM || this.plannedWidthM || 0;
+  const depthMm = this.depthMm || this.plannedDepthMm || 0;
+  const length = this.lengthM || this.plannedLengthM || 0;
 
   if (this.unit === 'Nos.') {
-    // Road studs: count cannot be derived geometrically
     this.calculatedQty = null;
   } else if (act === 'milling') {
-    // Milling: Area in Sqm = length * width. Depth is captured for QA, but does NOT alter Sqm!
-    this.calculatedQty = Math.round(length * width * 100) / 100;
+    this.calculatedQty = width > 0 ? Math.round(length * width * 100) / 100 : null;
   } else if (this.unit === 'Cum' || act === 'dbm' || act === 'bc') {
-    // Volumetric items: Volume in Cum = length * width * (depthMm / 1000)
     const depthM = depthMm / 1000;
-    this.calculatedQty = Math.round(length * width * depthM * 1000) / 1000;
+    this.calculatedQty = width > 0 && depthMm > 0 ? Math.round(length * width * depthM * 1000) / 1000 : null;
   } else {
-    // Standard area items (Tack Coat, Road Marking, Earthen Shoulder) in Sqm
-    this.calculatedQty = Math.round(length * width * 100) / 100;
+    this.calculatedQty = width > 0 ? Math.round(length * width * 100) / 100 : null;
   }
 
-  // 3. Compute Variance reference metric (achievedToday - calculatedQty)
-  if (typeof this.achievedToday === 'number' && typeof this.calculatedQty === 'number') {
-    this.varianceQty = Math.round((this.achievedToday - this.calculatedQty) * 1000) / 1000;
+  // 5. If plannedQty is not explicitly set, derive it from calculatedQty or fallback
+  if (typeof this.plannedQty !== 'number' || this.plannedQty === 0) {
+    if (typeof this.calculatedQty === 'number' && this.calculatedQty > 0) {
+      this.plannedQty = this.calculatedQty;
+    } else if (typeof this.achievedToday === 'number' && this.achievedToday > 0) {
+      this.plannedQty = this.achievedToday;
+    }
+  }
+
+  // 6. Lifecycle Status & Execution Progress Synchronization
+  const hasActual =
+    this.actualSubmittedAt !== null ||
+    this.entryStage === 'COMPLETED' ||
+    (typeof this.actualAchievedQty === 'number' && this.actualAchievedQty > 0) ||
+    (typeof this.achievedToday === 'number' && this.achievedToday > 0) ||
+    (this.status === 'COMPLETED' || this.status === 'PARTIALLY_COMPLETED');
+
+  if (hasActual) {
+    const actual = (typeof this.actualAchievedQty === 'number' && this.actualAchievedQty > 0)
+      ? this.actualAchievedQty
+      : (typeof this.achievedToday === 'number' && this.achievedToday > 0)
+      ? this.achievedToday
+      : (typeof this.actualAchievedQty === 'number' ? this.actualAchievedQty : this.achievedToday || 0);
+
+    this.achievedToday = actual;
+    this.actualAchievedQty = actual;
+
+    const planned = typeof this.plannedQty === 'number' && this.plannedQty > 0 ? this.plannedQty : actual;
+    this.plannedQty = planned;
+
+    this.pendingQty = Math.max(0, Math.round((planned - actual) * 100) / 100);
+    this.achievementPercent = planned > 0 ? Math.min(100, Math.round((actual / planned) * 10000) / 100) : (actual > 0 ? 100 : 0);
+
+    if (actual >= planned && planned > 0) {
+      this.status = 'COMPLETED';
+    } else if (actual > 0) {
+      this.status = 'PARTIALLY_COMPLETED';
+    } else {
+      this.status = 'PENDING';
+    }
+    this.entryStage = 'COMPLETED';
+
+    // Variance reference metric (achievedToday - calculatedQty)
+    if (typeof this.achievedToday === 'number' && typeof this.calculatedQty === 'number') {
+      this.varianceQty = Math.round((this.achievedToday - this.calculatedQty) * 1000) / 1000;
+    } else {
+      this.varianceQty = null;
+    }
   } else {
+    // Morning Planned Work Stage
+    this.status = 'PLANNED';
+    this.entryStage = 'BEFORE';
+    this.achievedToday = 0;
+    this.actualAchievedQty = 0;
+    this.pendingQty = this.plannedQty || this.calculatedQty || 0;
+    this.achievementPercent = 0;
     this.varianceQty = null;
   }
 };

@@ -14,7 +14,19 @@ export interface CreateWorkEntryInput {
   toChainageM: number;
   widthM?: number | null;
   depthMm?: number | null;
-  achievedToday: number;
+  achievedToday?: number;
+  entryStage?: 'BEFORE' | 'COMPLETED';
+  status?: 'PLANNED' | 'PARTIALLY_COMPLETED' | 'COMPLETED' | 'PENDING';
+  
+  // Morning Planned Work Fields
+  plannedFromChainageM?: number;
+  plannedToChainageM?: number;
+  plannedLengthM?: number;
+  plannedWidthM?: number | null;
+  plannedDepthMm?: number | null;
+  plannedQty?: number;
+  plannedRemarks?: string;
+
   remarks?: string;
   gpsCoordinates?: {
     latitude: number;
@@ -32,12 +44,33 @@ export interface UpdateWorkEntryInput {
   widthM?: number | null;
   depthMm?: number | null;
   achievedToday?: number;
+  entryStage?: 'BEFORE' | 'COMPLETED';
+  status?: 'PLANNED' | 'PARTIALLY_COMPLETED' | 'COMPLETED' | 'PENDING';
+
+  // Planned Fields
+  plannedFromChainageM?: number;
+  plannedToChainageM?: number;
+  plannedLengthM?: number;
+  plannedWidthM?: number | null;
+  plannedDepthMm?: number | null;
+  plannedQty?: number;
+  plannedRemarks?: string;
+
+  // Actual Fields
+  actualFromChainageM?: number | null;
+  actualToChainageM?: number | null;
+  actualLengthM?: number | null;
+  actualWidthM?: number | null;
+  actualDepthMm?: number | null;
+  actualAchievedQty?: number | null;
+  actualRemarks?: string;
+
   remarks?: string;
   gpsCoordinates?: {
     latitude: number;
     longitude: number;
   } | null;
-  editReason: string;
+  editReason?: string;
 }
 
 export interface ValidationResult<T> {
@@ -102,15 +135,17 @@ export function validateCreateWorkEntryInput(body: any): ValidationResult<Create
     };
   }
 
-  // 6. Chainages
-  const fromCh = Number(body.fromChainageM);
-  const toCh = Number(body.toChainageM);
+  // 6. Chainages (Planned / Canonical)
+  const fromChRaw = body.fromChainageM !== undefined ? body.fromChainageM : body.plannedFromChainageM;
+  const toChRaw = body.toChainageM !== undefined ? body.toChainageM : body.plannedToChainageM;
+  const fromCh = Number(fromChRaw);
+  const toCh = Number(toChRaw);
 
   if (!Number.isInteger(fromCh)) {
-    return { isValid: false, error: 'fromChainageM is required and must be an integer metre value.' };
+    return { isValid: false, error: 'fromChainageM / plannedFromChainageM is required and must be an integer metre value.' };
   }
   if (!Number.isInteger(toCh)) {
-    return { isValid: false, error: 'toChainageM is required and must be an integer metre value.' };
+    return { isValid: false, error: 'toChainageM / plannedToChainageM is required and must be an integer metre value.' };
   }
 
   if (fromCh < CORRIDOR_MIN_CHAINAGE_M || fromCh > CORRIDOR_MAX_CHAINAGE_M) {
@@ -134,42 +169,75 @@ export function validateCreateWorkEntryInput(body: any): ValidationResult<Create
     };
   }
 
-  // 7. Width (validated further in service against activity unit)
+  // 7. Entry Stage & Status
+  const status: 'PLANNED' | 'PARTIALLY_COMPLETED' | 'COMPLETED' | 'PENDING' =
+    body.status && ['PLANNED', 'PARTIALLY_COMPLETED', 'COMPLETED', 'PENDING'].includes(body.status)
+      ? body.status
+      : body.entryStage === 'COMPLETED' || (body.achievedToday !== undefined && body.achievedToday !== null && body.achievedToday !== '' && Number(body.achievedToday) > 0)
+      ? 'COMPLETED'
+      : 'PLANNED';
+
+  const entryStage: 'BEFORE' | 'COMPLETED' =
+    status === 'PLANNED' ? 'BEFORE' : 'COMPLETED';
+
+  // 8. Width (validated further in service against activity unit)
   let widthM: number | null = null;
-  if (body.widthM !== undefined && body.widthM !== null) {
-    const w = Number(body.widthM);
+  const rawWidth = body.widthM !== undefined && body.widthM !== null && body.widthM !== '' ? body.widthM : body.plannedWidthM;
+  if (rawWidth !== undefined && rawWidth !== null && rawWidth !== '') {
+    const w = Number(rawWidth);
     if (isNaN(w) || w <= 0) {
       return { isValid: false, error: 'widthM must be a positive number greater than zero.' };
     }
     widthM = Math.round(w * 100) / 100;
   }
 
-  // 8. Depth
+  // 9. Depth
   let depthMm: number | null = null;
-  if (body.depthMm !== undefined && body.depthMm !== null) {
-    const d = Number(body.depthMm);
+  const rawDepth = body.depthMm !== undefined && body.depthMm !== null && body.depthMm !== '' ? body.depthMm : body.plannedDepthMm;
+  if (rawDepth !== undefined && rawDepth !== null && rawDepth !== '') {
+    const d = Number(rawDepth);
     if (isNaN(d) || d <= 0) {
       return { isValid: false, error: 'depthMm must be a positive number greater than zero.' };
     }
     depthMm = Math.round(d);
   }
 
-  // 9. Achieved Today
-  if (body.achievedToday === undefined || body.achievedToday === null) {
-    return { isValid: false, error: 'achievedToday quantity is mandatory.' };
-  }
-  const achieved = Number(body.achievedToday);
-  if (isNaN(achieved) || achieved < 0) {
-    return { isValid: false, error: 'achievedToday quantity cannot be negative.' };
+  // 10. Planned Quantity
+  let plannedQty = 0;
+  if (body.plannedQty !== undefined && body.plannedQty !== null && body.plannedQty !== '') {
+    const pq = Number(body.plannedQty);
+    if (isNaN(pq) || pq < 0) {
+      return { isValid: false, error: 'plannedQty cannot be negative.' };
+    }
+    plannedQty = Math.round(pq * 100) / 100;
   }
 
-  // 10. Remarks
-  const remarks = typeof body.remarks === 'string' ? body.remarks.trim() : '';
+  // 11. Achieved Today
+  let achieved = 0;
+  if (entryStage === 'COMPLETED') {
+    if (body.achievedToday === undefined || body.achievedToday === null || body.achievedToday === '') {
+      return { isValid: false, error: 'achievedToday quantity is mandatory for completed work entries.' };
+    }
+    achieved = Number(body.achievedToday);
+    if (isNaN(achieved) || achieved < 0) {
+      return { isValid: false, error: 'achievedToday quantity cannot be negative.' };
+    }
+  } else {
+    if (body.achievedToday !== undefined && body.achievedToday !== null && body.achievedToday !== '') {
+      achieved = Number(body.achievedToday);
+      if (isNaN(achieved) || achieved < 0) {
+        return { isValid: false, error: 'achievedToday quantity cannot be negative.' };
+      }
+    }
+  }
+
+  // 12. Remarks
+  const remarks = typeof body.remarks === 'string' ? body.remarks.trim() : typeof body.plannedRemarks === 'string' ? body.plannedRemarks.trim() : '';
   if (remarks.length > 500) {
     return { isValid: false, error: 'remarks cannot exceed 500 characters.' };
   }
 
-  // 11. GPS Coordinates (Optional)
+  // 13. GPS Coordinates (Optional)
   let gpsCoordinates = null;
   if (body.gpsCoordinates) {
     const lat = Number(body.gpsCoordinates.latitude);
@@ -199,6 +267,15 @@ export function validateCreateWorkEntryInput(body: any): ValidationResult<Create
       widthM,
       depthMm,
       achievedToday: achieved,
+      entryStage,
+      status,
+      plannedFromChainageM: fromCh,
+      plannedToChainageM: toCh,
+      plannedLengthM: toCh - fromCh,
+      plannedWidthM: widthM,
+      plannedDepthMm: depthMm,
+      plannedQty,
+      plannedRemarks: remarks,
       remarks,
       gpsCoordinates,
     },
@@ -213,18 +290,18 @@ export function validateUpdateWorkEntryInput(body: any): ValidationResult<Update
     return { isValid: false, error: 'Request body must be a JSON object.' };
   }
 
-  // Mandatory editReason check
-  if (!body.editReason || typeof body.editReason !== 'string') {
+  // editReason check (optional if completing After stage: entryStage === 'COMPLETED')
+  let editReason = typeof body.editReason === 'string' ? body.editReason.trim() : '';
+  if (body.entryStage === 'COMPLETED' && !editReason) {
+    editReason = 'Completion of After Work stage';
+  } else if (!editReason) {
     return { isValid: false, error: 'editReason is mandatory when updating an existing work entry.' };
-  }
-  const editReason = body.editReason.trim();
-  if (editReason.length < 5) {
+  } else if (editReason.length < 5) {
     return {
       isValid: false,
       error: 'editReason must contain at least 5 characters explaining the modification.',
     };
-  }
-  if (editReason.length > 500) {
+  } else if (editReason.length > 500) {
     return { isValid: false, error: 'editReason cannot exceed 500 characters.' };
   }
 
@@ -240,6 +317,93 @@ export function validateUpdateWorkEntryInput(body: any): ValidationResult<Update
   }
 
   const output: UpdateWorkEntryInput = { editReason };
+
+  // Status & Entry Stage
+  if (body.status !== undefined) {
+    if (!['PLANNED', 'PARTIALLY_COMPLETED', 'COMPLETED', 'PENDING'].includes(body.status)) {
+      return { isValid: false, error: 'status must be PLANNED, PARTIALLY_COMPLETED, COMPLETED, or PENDING.' };
+    }
+    output.status = body.status;
+  }
+
+  if (body.entryStage !== undefined) {
+    if (!['BEFORE', 'COMPLETED'].includes(body.entryStage)) {
+      return { isValid: false, error: 'entryStage must be either "BEFORE" or "COMPLETED".' };
+    }
+    output.entryStage = body.entryStage;
+  }
+
+  // Morning Planned Fields
+  if (body.plannedFromChainageM !== undefined) output.plannedFromChainageM = Number(body.plannedFromChainageM);
+  if (body.plannedToChainageM !== undefined) output.plannedToChainageM = Number(body.plannedToChainageM);
+  if (body.plannedLengthM !== undefined) output.plannedLengthM = Number(body.plannedLengthM);
+  if (body.plannedWidthM !== undefined) output.plannedWidthM = body.plannedWidthM !== null ? Number(body.plannedWidthM) : null;
+  if (body.plannedDepthMm !== undefined) output.plannedDepthMm = body.plannedDepthMm !== null ? Number(body.plannedDepthMm) : null;
+  if (body.plannedQty !== undefined) output.plannedQty = Number(body.plannedQty);
+  if (body.plannedRemarks !== undefined) output.plannedRemarks = String(body.plannedRemarks).trim();
+
+  // Evening Actual Execution Fields
+  if (body.actualFromChainageM !== undefined) {
+    if (body.actualFromChainageM === null) {
+      output.actualFromChainageM = null;
+    } else {
+      const af = Number(body.actualFromChainageM);
+      if (!Number.isInteger(af) || af < CORRIDOR_MIN_CHAINAGE_M || af > CORRIDOR_MAX_CHAINAGE_M) {
+        return { isValid: false, error: `actualFromChainageM must be an integer between ${CORRIDOR_MIN_CHAINAGE_M} and ${CORRIDOR_MAX_CHAINAGE_M}.` };
+      }
+      output.actualFromChainageM = af;
+    }
+  }
+
+  if (body.actualToChainageM !== undefined) {
+    if (body.actualToChainageM === null) {
+      output.actualToChainageM = null;
+    } else {
+      const at = Number(body.actualToChainageM);
+      if (!Number.isInteger(at) || at < CORRIDOR_MIN_CHAINAGE_M || at > CORRIDOR_MAX_CHAINAGE_M) {
+        return { isValid: false, error: `actualToChainageM must be an integer between ${CORRIDOR_MIN_CHAINAGE_M} and ${CORRIDOR_MAX_CHAINAGE_M}.` };
+      }
+      output.actualToChainageM = at;
+    }
+  }
+
+  if (output.actualFromChainageM !== undefined && output.actualToChainageM !== undefined && output.actualFromChainageM !== null && output.actualToChainageM !== null) {
+    if (output.actualToChainageM <= output.actualFromChainageM) {
+      return { isValid: false, error: 'actualToChainageM must be strictly greater than actualFromChainageM.' };
+    }
+    output.actualLengthM = output.actualToChainageM - output.actualFromChainageM;
+  }
+
+  if (body.actualWidthM !== undefined) {
+    if (body.actualWidthM === null) {
+      output.actualWidthM = null;
+    } else {
+      const aw = Number(body.actualWidthM);
+      if (isNaN(aw) || aw <= 0) return { isValid: false, error: 'actualWidthM must be a positive number.' };
+      output.actualWidthM = Math.round(aw * 100) / 100;
+    }
+  }
+
+  if (body.actualDepthMm !== undefined) {
+    if (body.actualDepthMm === null) {
+      output.actualDepthMm = null;
+    } else {
+      const ad = Number(body.actualDepthMm);
+      if (isNaN(ad) || ad <= 0) return { isValid: false, error: 'actualDepthMm must be a positive number.' };
+      output.actualDepthMm = Math.round(ad);
+    }
+  }
+
+  if (body.actualAchievedQty !== undefined) {
+    const aaq = Number(body.actualAchievedQty);
+    if (isNaN(aaq) || aaq < 0) return { isValid: false, error: 'actualAchievedQty cannot be negative.' };
+    output.actualAchievedQty = aaq;
+    output.achievedToday = aaq; // sync with achievedToday
+  }
+
+  if (body.actualRemarks !== undefined) {
+    output.actualRemarks = String(body.actualRemarks).trim();
+  }
 
   // Work Date
   if (body.workDate !== undefined) {

@@ -48,6 +48,7 @@ interface PhotoSectionProps {
   photos: any[];
   verification: StageVerification;
   onPhotosUpdated: () => void;
+  onEnsureEntryId?: () => Promise<string | null>;
 }
 
 export const PhotoSection: React.FC<PhotoSectionProps> = ({
@@ -58,6 +59,7 @@ export const PhotoSection: React.FC<PhotoSectionProps> = ({
   photos,
   verification,
   onPhotosUpdated,
+  onEnsureEntryId,
 }) => {
   const { apiFetch } = useAuth();
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -178,7 +180,17 @@ export const PhotoSection: React.FC<PhotoSectionProps> = ({
     });
 
     try {
-      await apiFetch(`/api/work-entries/${entryId}/photos`, {
+      let targetEntryId = entryId;
+      if (!targetEntryId && onEnsureEntryId) {
+        targetEntryId = (await onEnsureEntryId()) || '';
+      }
+      if (!targetEntryId) {
+        setUploadError('Please complete required location details first.');
+        setIsUploading(false);
+        return;
+      }
+
+      await apiFetch(`/api/work-entries/${targetEntryId}/photos`, {
         method: 'POST',
         body: formData,
       });
@@ -207,7 +219,17 @@ export const PhotoSection: React.FC<PhotoSectionProps> = ({
     setReasonError(null);
 
     try {
-      await apiFetch(`/api/work-entries/${entryId}/photos/unavailable`, {
+      let targetEntryId = entryId;
+      if (!targetEntryId && onEnsureEntryId) {
+        targetEntryId = (await onEnsureEntryId()) || '';
+      }
+      if (!targetEntryId) {
+        setReasonError('Please complete required location details first.');
+        setIsSubmittingReason(false);
+        return;
+      }
+
+      await apiFetch(`/api/work-entries/${targetEntryId}/photos/unavailable`, {
         method: 'POST',
         body: JSON.stringify({
           photoType: stage,

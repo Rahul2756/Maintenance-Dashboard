@@ -74,6 +74,7 @@ import { DailyWorkEntryModal } from './components/field/DailyWorkEntryModal';
 import { FieldWorkEntriesModule } from './components/field/FieldWorkEntriesModule';
 import { useAuth } from './context/AuthContext';
 import { AdminPhotoViewerModal } from './components/dashboard/AdminPhotoViewerModal';
+import { DailyTargetVsActualEvidence } from './components/dashboard/DailyTargetVsActualEvidence';
 import {
   transformWorkEntryToActualDPRRow,
   reconcileUnifiedActualRows,
@@ -830,6 +831,15 @@ export function AdminDashboardLayout() {
               onSelectRow={row => setSelectedRow(row)}
               onNavigateToLocation={handleNavigateFromTimelineToGIS}
               onViewPhotos={handleOpenPhotoViewer}
+            />
+
+            {/* Date-wise Daily Planned Target vs. Actual Submissions & Evidence Viewer */}
+            <DailyTargetVsActualEvidence
+              selectedDate={selectedDate || availableDates[availableDates.length - 1] || '18.11.2026'}
+              onDateChange={(d) => setSelectedSingleDate(d)}
+              availableDates={availableDates}
+              dailyPlannedTargets={stateFilteredDailyPlannedTargets}
+              onNavigateToLocation={handleNavigateFromTimelineToGIS}
             />
           </section>
         )}

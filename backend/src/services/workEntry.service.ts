@@ -89,6 +89,12 @@ export class WorkEntryService {
           projectId: new mongoose.Types.ObjectId(String(projectId)),
           activityName: activityName,
           isDeleted: { $ne: true },
+          entryStage: { $ne: 'BEFORE' },
+          status: { $nin: ['PLANNED', 'PENDING'] },
+          $or: [
+            { actualAchievedQty: { $gt: 0 } },
+            { achievedToday: { $gt: 0 } },
+          ],
         },
       },
       {
@@ -109,8 +115,14 @@ export class WorkEntryService {
     activity: IActivity,
     widthM: number | null | undefined,
     depthMm: number | null | undefined,
-    achievedToday: number
+    achievedToday: number,
+    entryStage?: 'BEFORE' | 'COMPLETED'
   ): void {
+    // If in BEFORE stage, width, depth, and achieved quantities are recorded later at the After stage
+    if (entryStage === 'BEFORE') {
+      return;
+    }
+
     const actNameLower = activity.name.toLowerCase();
 
     // 1. Width validation
@@ -158,7 +170,7 @@ export class WorkEntryService {
     const activity = await this.resolveActivity(input.activityId);
 
     // Validate activity-specific depth, width, and integer rules
-    this.validateActivityRules(activity, input.widthM, input.depthMm, input.achievedToday);
+    this.validateActivityRules(activity, input.widthM, input.depthMm, input.achievedToday || 0, input.entryStage);
 
     // Serialization key: Any concurrent submission for the same project, date, side, and activity is queued
     const lockKey = `${project._id.toString()}:${input.workDate}:${input.side}:${activity.name.toLowerCase()}`;
@@ -193,6 +205,18 @@ export class WorkEntryService {
       }
 
       try {
+        const plannedFrom = input.plannedFromChainageM ?? input.fromChainageM;
+        const plannedTo = input.plannedToChainageM ?? input.toChainageM;
+        const plannedLen = input.plannedLengthM ?? Math.max(0, plannedTo - plannedFrom);
+        const plannedW = input.plannedWidthM !== undefined ? input.plannedWidthM : input.widthM ?? null;
+        const plannedD = input.plannedDepthMm !== undefined ? input.plannedDepthMm : input.depthMm ?? null;
+        const plannedQ = input.plannedQty ?? 0;
+        const plannedRem = input.plannedRemarks || input.remarks || '';
+
+        const isMorningPlan = input.status === 'PLANNED' || input.entryStage === 'BEFORE' || (!input.achievedToday && !input.actualAchievedQty);
+        const status = isMorningPlan ? 'PLANNED' : (input.status || 'COMPLETED');
+        const entryStage = isMorningPlan ? 'BEFORE' : 'COMPLETED';
+
         const entryData: Partial<IDailyWorkEntry> = {
           projectId: project._id,
           teamLeadId: new mongoose.Types.ObjectId(author.id),
@@ -205,10 +229,28 @@ export class WorkEntryService {
           lane: input.lane,
           fromChainageM: input.fromChainageM,
           toChainageM: input.toChainageM,
-          widthM: input.widthM ?? null,
-          depthMm: input.depthMm ?? null,
-          achievedToday: input.achievedToday,
-          remarks: input.remarks || '',
+          widthM: input.widthM ?? plannedW,
+          depthMm: input.depthMm ?? plannedD,
+          achievedToday: isMorningPlan ? 0 : (input.achievedToday ?? input.actualAchievedQty ?? 0),
+          entryStage,
+          status,
+          plannedFromChainageM: plannedFrom,
+          plannedToChainageM: plannedTo,
+          plannedLengthM: plannedLen,
+          plannedWidthM: plannedW,
+          plannedDepthMm: plannedD,
+          plannedQty: plannedQ,
+          plannedRemarks: plannedRem,
+          plannedSubmittedAt: new Date(),
+          actualFromChainageM: isMorningPlan ? null : (input.actualFromChainageM ?? input.fromChainageM),
+          actualToChainageM: isMorningPlan ? null : (input.actualToChainageM ?? input.toChainageM),
+          actualLengthM: isMorningPlan ? null : (input.actualLengthM ?? ((input.fromChainageM && input.toChainageM) ? input.toChainageM - input.fromChainageM : null)),
+          actualWidthM: isMorningPlan ? null : (input.actualWidthM ?? input.widthM ?? null),
+          actualDepthMm: isMorningPlan ? null : (input.actualDepthMm ?? input.depthMm ?? null),
+          actualAchievedQty: isMorningPlan ? 0 : (input.actualAchievedQty ?? input.achievedToday ?? 0),
+          actualRemarks: isMorningPlan ? '' : (input.actualRemarks || input.remarks || ''),
+          actualSubmittedAt: isMorningPlan ? null : new Date(),
+          remarks: input.remarks || plannedRem,
           hasGps: !!input.gpsCoordinates,
           gpsCoordinates: input.gpsCoordinates || null,
           editCount: 0,
@@ -307,6 +349,22 @@ export class WorkEntryService {
       }
     }
 
+    // 5b. Stage filter (BEFORE or COMPLETED)
+    if (queryParams.stage) {
+      const stageUpper = String(queryParams.stage).toUpperCase();
+      if (['BEFORE', 'COMPLETED'].includes(stageUpper)) {
+        filter.entryStage = stageUpper;
+      }
+    }
+
+    // 5c. Status filter (PLANNED, PARTIALLY_COMPLETED, COMPLETED, PENDING)
+    if (queryParams.status) {
+      const statusUpper = String(queryParams.status).toUpperCase();
+      if (['PLANNED', 'PARTIALLY_COMPLETED', 'COMPLETED', 'PENDING'].includes(statusUpper)) {
+        filter.status = statusUpper;
+      }
+    }
+
     // 6. Pagination
     const page = Math.max(1, Number(queryParams.page) || 1);
     const limit = Math.min(100, Math.max(1, Number(queryParams.limit) || 20));
@@ -322,7 +380,7 @@ export class WorkEntryService {
         .exec(),
       DailyWorkEntry.countDocuments(filter).exec(),
       DailyWorkEntry.aggregate([
-        { $match: filter },
+        { $match: { ...filter, entryStage: { $ne: 'BEFORE' } } },
         { $group: { _id: null, totalQty: { $sum: '$achievedToday' } } },
       ]),
     ]);
@@ -465,6 +523,7 @@ export class WorkEntryService {
     const targetWidth = input.widthM !== undefined ? input.widthM : entry.widthM;
     const targetDepth = input.depthMm !== undefined ? input.depthMm : entry.depthMm;
     const targetAchieved = input.achievedToday !== undefined ? input.achievedToday : entry.achievedToday;
+    const targetStage = input.entryStage ?? entry.entryStage ?? 'COMPLETED';
 
     // Validate chainage interval
     if (targetToCh <= targetFromCh) {
@@ -474,7 +533,7 @@ export class WorkEntryService {
     }
 
     // Validate activity rules on target updated values
-    this.validateActivityRules(targetActivity, targetWidth, targetDepth, targetAchieved);
+    this.validateActivityRules(targetActivity, targetWidth, targetDepth, targetAchieved, targetStage);
 
     // Serialization key for concurrent updates
     const lockKey = `${entry.projectId.toString()}:${targetWorkDate}:${targetSide}:${targetActivity.name.toLowerCase()}`;
@@ -534,6 +593,12 @@ export class WorkEntryService {
       checkField('widthM', input.widthM, entry.widthM);
       checkField('depthMm', input.depthMm, entry.depthMm);
       checkField('achievedToday', input.achievedToday, entry.achievedToday);
+      checkField('entryStage' as any, input.entryStage, entry.entryStage);
+      checkField('status' as any, input.status, entry.status);
+      checkField('plannedQty' as any, input.plannedQty, entry.plannedQty);
+      checkField('actualAchievedQty' as any, input.actualAchievedQty, entry.actualAchievedQty);
+      checkField('actualFromChainageM' as any, input.actualFromChainageM, entry.actualFromChainageM);
+      checkField('actualToChainageM' as any, input.actualToChainageM, entry.actualToChainageM);
       checkField('remarks', input.remarks, entry.remarks);
 
       if (input.gpsCoordinates !== undefined) {
@@ -543,9 +608,13 @@ export class WorkEntryService {
       }
 
       if (changedFields.length === 0) {
-        const err = new Error('No fields were modified in this update request.');
-        (err as any).statusCode = 400;
-        throw err;
+        // Idempotent update: No fields changed, return existing record cleanly without creating redundant audit logs
+        const cumulative = await this.getCumulativeAchievement(entry.projectId, entry.activityName);
+        return {
+          entry,
+          cumulativeAchievement: cumulative,
+          auditLogId: '',
+        };
       }
 
       // Execute atomic transaction for entry update + audit log creation
@@ -586,8 +655,38 @@ export class WorkEntryService {
         if (input.toChainageM !== undefined) entry.toChainageM = input.toChainageM;
         if (input.widthM !== undefined) entry.widthM = input.widthM;
         if (input.depthMm !== undefined) entry.depthMm = input.depthMm;
-        if (input.achievedToday !== undefined) entry.achievedToday = input.achievedToday;
+        if (input.achievedToday !== undefined) {
+          entry.achievedToday = input.achievedToday;
+          if (input.actualAchievedQty === undefined) {
+            entry.actualAchievedQty = input.achievedToday;
+          }
+        }
+        if (input.entryStage !== undefined) entry.entryStage = input.entryStage;
+        if (input.status !== undefined) entry.status = input.status;
         if (input.remarks !== undefined) entry.remarks = input.remarks;
+
+        // Morning Planned updates
+        if (input.plannedFromChainageM !== undefined) entry.plannedFromChainageM = input.plannedFromChainageM;
+        if (input.plannedToChainageM !== undefined) entry.plannedToChainageM = input.plannedToChainageM;
+        if (input.plannedLengthM !== undefined) entry.plannedLengthM = input.plannedLengthM;
+        if (input.plannedWidthM !== undefined) entry.plannedWidthM = input.plannedWidthM;
+        if (input.plannedDepthMm !== undefined) entry.plannedDepthMm = input.plannedDepthMm;
+        if (input.plannedQty !== undefined) entry.plannedQty = input.plannedQty;
+        if (input.plannedRemarks !== undefined) entry.plannedRemarks = input.plannedRemarks;
+
+        // Evening Actual Execution updates
+        if (input.actualFromChainageM !== undefined) entry.actualFromChainageM = input.actualFromChainageM;
+        if (input.actualToChainageM !== undefined) entry.actualToChainageM = input.actualToChainageM;
+        if (input.actualLengthM !== undefined) entry.actualLengthM = input.actualLengthM;
+        if (input.actualWidthM !== undefined) entry.actualWidthM = input.actualWidthM;
+        if (input.actualDepthMm !== undefined) entry.actualDepthMm = input.actualDepthMm;
+        if (input.actualAchievedQty !== undefined) {
+          entry.actualAchievedQty = input.actualAchievedQty;
+          entry.achievedToday = input.actualAchievedQty;
+          entry.actualSubmittedAt = new Date();
+        }
+        if (input.actualRemarks !== undefined) entry.actualRemarks = input.actualRemarks;
+
         if (input.gpsCoordinates !== undefined) {
           entry.hasGps = !!input.gpsCoordinates;
           entry.gpsCoordinates = input.gpsCoordinates;

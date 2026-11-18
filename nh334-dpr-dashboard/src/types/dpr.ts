@@ -121,6 +121,8 @@ export type StateFilter = 'All' | 'Uttar Pradesh' | 'Uttarakhand';
 
 export type AnomalyCategory = 'excess_qty' | 'milling_excess_depth' | 'offset' | 'none';
 
+export type WorkEntryStatus = 'PLANNED' | 'PARTIALLY_COMPLETED' | 'COMPLETED' | 'PENDING';
+
 export interface ActualDPRRow {
   id: string;
   date: string; // Normalized DD.MM.YYYY e.g. "18.10.2026"
@@ -150,6 +152,24 @@ export interface ActualDPRRow {
   // Field Submission Integration (Team Lead & Photos)
   source?: 'excel' | 'team_lead' | 'reconciled';
   workEntryId?: string;
+  entryStage?: 'BEFORE' | 'COMPLETED';
+  status?: 'PLANNED' | 'PARTIALLY_COMPLETED' | 'COMPLETED' | 'PENDING';
+  plannedFromChainage?: number | null;
+  plannedToChainage?: number | null;
+  plannedLength?: number | null;
+  plannedWidth?: number | null;
+  plannedDepth?: number | null;
+  plannedQty?: number | null;
+  plannedRemarks?: string;
+  actualFromChainage?: number | null;
+  actualToChainage?: number | null;
+  actualLength?: number | null;
+  actualWidth?: number | null;
+  actualDepth?: number | null;
+  actualAchievedQty?: number;
+  actualRemarks?: string;
+  pendingQty?: number;
+  achievementPercent?: number;
   photoCount?: number;
   isVerified?: boolean;
   teamLeadName?: string;

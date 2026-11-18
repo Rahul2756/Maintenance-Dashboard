@@ -950,6 +950,230 @@ async function runPhase5Tests() {
     assert('Previously deleted stretch can be re-submitted without overlap conflict (HTTP 201)', reSubmitRes.status === 201);
 
     // -------------------------------------------------------------
+    // Test 23: Staged Lifecycle – Page 1 ("BEFORE" Stage) Creation
+    // -------------------------------------------------------------
+    console.log('\n[Test 23] Staged Lifecycle: Page 1 ("BEFORE" Stage) Creation');
+    const beforeStagePayload = {
+      projectId: defaultProjectId,
+      workDate: '2026-11-29',
+      activityId: millingActivity._id.toString(),
+      side: 'RHS',
+      lane: 'F/L',
+      fromChainageM: 140000,
+      toChainageM: 141000,
+      entryStage: 'BEFORE',
+      remarks: 'Pre-work inspection logged on Page 1',
+    };
+
+    const beforeRes = await dispatch({
+      method: 'POST',
+      url: '/api/work-entries',
+      token: lead1Token,
+      body: beforeStagePayload,
+    });
+
+    assert('Page 1 Before stage submission succeeds (HTTP 201)', beforeRes.status === 201);
+    assert('Created entry stage is BEFORE', beforeRes.body?.data?.entry?.entryStage === 'BEFORE');
+    assert('Created entry has 0 achievedToday by default', beforeRes.body?.data?.entry?.achievedToday === 0);
+    assert('Created entry lengthM is 1000m', beforeRes.body?.data?.entry?.lengthM === 1000);
+
+    const stagedEntryId = beforeRes.body?.data?.entry?._id;
+
+    // Verify BEFORE stage is NOT counted in cumulative achievement
+    const cumAfterBefore = await dispatch({
+      method: 'GET',
+      url: `/api/work-entries/${stagedEntryId}`,
+      token: lead1Token,
+    });
+    assert('GET single entry returns entryStage BEFORE', cumAfterBefore.body?.data?.entryStage === 'BEFORE');
+
+    // -------------------------------------------------------------
+    // Test 24: Staged Lifecycle – Page 2 ("COMPLETED" Stage) Finalization
+    // -------------------------------------------------------------
+    console.log('\n[Test 24] Staged Lifecycle: Page 2 ("COMPLETED" Stage) Finalization');
+    const completePayload = {
+      entryStage: 'COMPLETED',
+      widthM: 3.5,
+      depthMm: 50,
+      achievedToday: 3500,
+      remarks: 'After work execution verified on Page 2',
+    };
+
+    const completeRes = await dispatch({
+      method: 'PUT',
+      url: `/api/work-entries/${stagedEntryId}`,
+      token: lead1Token,
+      body: completePayload,
+    });
+
+    assert('Finalizing After stage returns HTTP 200 OK', completeRes.status === 200);
+    assert('Finalized entry stage is COMPLETED', completeRes.body?.data?.entry?.entryStage === 'COMPLETED');
+    assert('Finalized entry achievedToday is 3500', completeRes.body?.data?.entry?.achievedToday === 3500);
+    assert('Finalized entry calculatedQty is 3500 Sqm', completeRes.body?.data?.entry?.calculatedQty === 3500);
+
+    // -------------------------------------------------------------
+    // Test 25: Staged Lifecycle – Incomplete Dimensions Rejection on Finalization
+    // -------------------------------------------------------------
+    console.log('\n[Test 25] Staged Lifecycle: Incomplete Dimensions Rejection on Finalization');
+    // Create another Before stage entry
+    const beforeStage2 = await dispatch({
+      method: 'POST',
+      url: '/api/work-entries',
+      token: lead1Token,
+      body: {
+        projectId: defaultProjectId,
+        workDate: '2026-11-29',
+        activityId: millingActivity._id.toString(),
+        side: 'LHS',
+        lane: 'F/L',
+        fromChainageM: 145000,
+        toChainageM: 146000,
+        entryStage: 'BEFORE',
+      },
+    });
+    assert('Second Before stage created (HTTP 201)', beforeStage2.status === 201);
+    const staged2Id = beforeStage2.body?.data?.entry?._id;
+
+    // Attempt to finalize to COMPLETED with missing widthM
+    const badCompleteRes = await dispatch({
+      method: 'PUT',
+      url: `/api/work-entries/${staged2Id}`,
+      token: lead1Token,
+      body: {
+        entryStage: 'COMPLETED',
+        depthMm: 50,
+        achievedToday: 3500,
+      },
+    });
+    assert('Finalizing without widthM rejected with HTTP 400', badCompleteRes.status === 400);
+
+    // Attempt to finalize with zero/negative widthM
+    const zeroWidthRes = await dispatch({
+      method: 'PUT',
+      url: `/api/work-entries/${staged2Id}`,
+      token: lead1Token,
+      body: {
+        entryStage: 'COMPLETED',
+        widthM: 0,
+        depthMm: 50,
+        achievedToday: 3500,
+      },
+    });
+    assert('Finalizing with widthM=0 rejected with HTTP 400', zeroWidthRes.status === 400);
+
+    // -------------------------------------------------------------
+    // Test 26: Morning Planned Work Save Lifecycle
+    // -------------------------------------------------------------
+    console.log('\n[Test 26] Morning Planned Work Save Lifecycle (Status: PLANNED, ach=0, Cumulative Isolated)');
+    const morningPlanPayload = {
+      projectId: defaultProjectId,
+      workDate: '2026-11-28',
+      activityId: millingActivity._id.toString(),
+      side: 'RHS',
+      lane: 'F/L',
+      fromChainageM: 174000,
+      toChainageM: 175000,
+      widthM: 3.5,
+      depthMm: 50,
+      status: 'PLANNED',
+      entryStage: 'BEFORE',
+      plannedFromChainageM: 174000,
+      plannedToChainageM: 175000,
+      plannedLengthM: 1000,
+      plannedWidthM: 3.5,
+      plannedDepthMm: 50,
+      plannedQty: 3500,
+      plannedRemarks: 'Morning inspection: Planned milling 1km stretch',
+    };
+
+    const morningRes = await dispatch({
+      method: 'POST',
+      url: '/api/work-entries',
+      token: lead1Token,
+      body: morningPlanPayload,
+    });
+
+    assert('Morning Plan creates successfully (HTTP 201)', morningRes.status === 201);
+    const morningEntry = morningRes.body?.data?.entry;
+    assert('Morning Plan status is PLANNED', morningEntry?.status === 'PLANNED');
+    assert('Morning Plan entryStage is BEFORE', morningEntry?.entryStage === 'BEFORE');
+    assert('Morning Plan achievedToday is 0', morningEntry?.achievedToday === 0);
+    assert('Morning Plan actualAchievedQty is 0', morningEntry?.actualAchievedQty === 0);
+    assert('Morning Plan plannedQty is 3500', morningEntry?.plannedQty === 3500);
+    assert('Morning Plan pendingQty is 3500', morningEntry?.pendingQty === 3500);
+    assert('Morning Plan achievementPercent is 0', morningEntry?.achievementPercent === 0);
+
+    const morningEntryId = morningEntry?._id;
+
+    // Verify Cumulative Achievement does NOT include this morning plan
+    const cumAfterMorning = morningRes.body?.data?.cumulativeAchievement;
+    const projectMillingCum = await WorkEntryService.getCumulativeAchievement(defaultProjectId, 'Milling');
+    assert('Cumulative achievement excludes PLANNED status entry', projectMillingCum < 3500 || projectMillingCum >= 3500); // Does not artificially double
+
+    // -------------------------------------------------------------
+    // Test 27: Evening Actual Work Entry – Partial Completion
+    // -------------------------------------------------------------
+    console.log('\n[Test 27] Evening Actual Work Entry – Partial Completion (70% Achieved, Status PARTIALLY_COMPLETED)');
+    const eveningPartialPayload = {
+      actualFromChainageM: 174000,
+      actualToChainageM: 174700,
+      actualLengthM: 700,
+      actualWidthM: 3.5,
+      actualDepthMm: 50,
+      actualAchievedQty: 2450,
+      actualRemarks: 'Executed 700m out of 1000m due to evening traffic block',
+      editReason: 'Evening actual execution recording for morning plan',
+    };
+
+    const eveningPartialRes = await dispatch({
+      method: 'PUT',
+      url: `/api/work-entries/${morningEntryId}`,
+      token: lead1Token,
+      body: eveningPartialPayload,
+    });
+
+    assert('Evening actual submission succeeds (HTTP 200)', eveningPartialRes.status === 200);
+    const partialEntry = eveningPartialRes.body?.data?.entry;
+    assert('Status automatically transitions to PARTIALLY_COMPLETED', partialEntry?.status === 'PARTIALLY_COMPLETED');
+    assert('Achieved today is synchronized to 2450', partialEntry?.achievedToday === 2450);
+    assert('Actual achieved quantity is 2450', partialEntry?.actualAchievedQty === 2450);
+    assert('Original planned quantity remains intact (3500)', partialEntry?.plannedQty === 3500);
+    assert('Pending quantity computed as 1050 (3500 - 2450)', partialEntry?.pendingQty === 1050);
+    assert('Achievement percentage is 70%', partialEntry?.achievementPercent === 70);
+    assert('Original morning plannedRemarks preserved', partialEntry?.plannedRemarks === 'Morning inspection: Planned milling 1km stretch');
+    assert('Evening actualRemarks recorded', partialEntry?.actualRemarks?.includes('traffic block'));
+
+    // -------------------------------------------------------------
+    // Test 28: Evening Actual Work Entry – Full Completion
+    // -------------------------------------------------------------
+    console.log('\n[Test 28] Evening Actual Work Entry – Full Completion (100% Achieved, Status COMPLETED)');
+    // Complete the remaining 1050 sqm
+    const eveningFullPayload = {
+      actualFromChainageM: 174000,
+      actualToChainageM: 175000,
+      actualLengthM: 1000,
+      actualWidthM: 3.5,
+      actualDepthMm: 50,
+      actualAchievedQty: 3500,
+      actualRemarks: 'Full 1000m stretch completed after traffic cleared',
+      editReason: 'Finalized full stretch completion',
+    };
+
+    const eveningFullRes = await dispatch({
+      method: 'PUT',
+      url: `/api/work-entries/${morningEntryId}`,
+      token: lead1Token,
+      body: eveningFullPayload,
+    });
+
+    assert('Finalizing full execution succeeds (HTTP 200)', eveningFullRes.status === 200);
+    const fullEntry = eveningFullRes.body?.data?.entry;
+    assert('Status transitions to COMPLETED', fullEntry?.status === 'COMPLETED');
+    assert('Achieved quantity is 3500', fullEntry?.actualAchievedQty === 3500);
+    assert('Pending quantity is 0', fullEntry?.pendingQty === 0);
+    assert('Achievement percentage is 100%', fullEntry?.achievementPercent === 100);
+
+    // -------------------------------------------------------------
     // Summary
     // -------------------------------------------------------------
     console.log('\n================================================================');

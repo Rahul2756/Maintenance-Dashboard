@@ -24,6 +24,7 @@ import {
   Edit3,
   Trash2,
   Maximize2,
+  ArrowRight,
 } from 'lucide-react';
 
 export const TeamLeadPortal: React.FC = () => {
@@ -340,18 +341,55 @@ export const TeamLeadPortal: React.FC = () => {
                             </span>
                           </td>
                           <td className="py-3 px-4 font-mono font-bold text-white whitespace-nowrap">
-                            {entry.achievedToday} {entry.unit}
+                            {entry.status === 'PLANNED' || entry.entryStage === 'BEFORE' ? (
+                              <div>
+                                <span className="text-blue-300 font-sans text-xs font-semibold">
+                                  {entry.plannedQty || entry.calculatedQty || 0} {entry.unit}
+                                </span>
+                                <span className="text-[10px] text-blue-400 block font-normal font-sans">
+                                  Planned (Pending Actual)
+                                </span>
+                              </div>
+                            ) : entry.status === 'PARTIALLY_COMPLETED' ? (
+                              <div>
+                                <span className="text-amber-300 font-sans text-xs font-semibold">
+                                  {entry.actualAchievedQty || entry.achievedToday} / {entry.plannedQty} {entry.unit}
+                                </span>
+                                <span className="text-[10px] text-amber-400 block font-normal font-sans">
+                                  Pending: {entry.pendingQty} {entry.unit} ({entry.achievementPercent || 0}%)
+                                </span>
+                              </div>
+                            ) : (
+                              <div>
+                                <span className="text-emerald-300 font-sans text-xs font-semibold">
+                                  {entry.actualAchievedQty || entry.achievedToday} {entry.unit}
+                                </span>
+                                <span className="text-[10px] text-emerald-400 block font-normal font-sans">
+                                  100% Completed
+                                </span>
+                              </div>
+                            )}
                           </td>
                           <td className="py-3 px-4">
-                            {isVerified ? (
+                            {entry.status === 'PLANNED' || entry.entryStage === 'BEFORE' ? (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-blue-500/15 border border-blue-500/35 text-blue-300 font-bold text-[10px]">
+                                <Clock className="w-3 h-3 text-blue-400" />
+                                <span>PLANNED</span>
+                              </span>
+                            ) : entry.status === 'PARTIALLY_COMPLETED' ? (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-500/20 border border-amber-500/40 text-amber-300 font-bold text-[10px]">
+                                <AlertTriangle className="w-3 h-3 text-amber-400" />
+                                <span>PARTIAL ({entry.achievementPercent || 0}%)</span>
+                              </span>
+                            ) : isVerified ? (
                               <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 font-bold text-[10px]">
                                 <CheckCircle2 className="w-3 h-3 text-[#00E599]" />
                                 <span>VERIFIED</span>
                               </span>
                             ) : (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-500/20 border border-amber-500/40 text-amber-300 font-bold text-[10px]">
-                                <AlertTriangle className="w-3 h-3 text-amber-400" />
-                                <span>PENDING</span>
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 font-bold text-[10px]">
+                                <CheckCircle2 className="w-3 h-3 text-emerald-400" />
+                                <span>COMPLETED</span>
                               </span>
                             )}
                           </td>
@@ -369,14 +407,25 @@ export const TeamLeadPortal: React.FC = () => {
                               )}
                             </button>
 
-                            <button
-                              onClick={() => handleOpenEdit(entry)}
-                              className="px-2.5 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/30 text-xs font-semibold transition-colors cursor-pointer inline-flex items-center gap-1.5"
-                              title="Edit this daily work entry"
-                            >
-                              <Edit3 className="w-3.5 h-3.5" />
-                              <span>Edit Entry</span>
-                            </button>
+                            {entry.status === 'PLANNED' || entry.entryStage === 'BEFORE' || entry.status === 'PARTIALLY_COMPLETED' ? (
+                              <button
+                                onClick={() => handleOpenEdit(entry)}
+                                className="px-2.5 py-1.5 rounded-lg bg-gradient-to-r from-[#00E599]/20 to-[#00B377]/20 hover:from-[#00E599]/30 hover:to-[#00B377]/30 text-[#00E599] border border-[#00E599]/40 text-xs font-bold transition-all cursor-pointer inline-flex items-center gap-1.5 shadow-sm"
+                                title="Enter evening actual execution details for this plan"
+                              >
+                                <ArrowRight className="w-3.5 h-3.5 text-[#00E599]" />
+                                <span>Enter Evening Actual Work →</span>
+                              </button>
+                            ) : (
+                              <button
+                                onClick={() => handleOpenEdit(entry)}
+                                className="px-2.5 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 border border-cyan-500/30 text-xs font-semibold transition-colors cursor-pointer inline-flex items-center gap-1.5"
+                                title="Edit this daily work entry"
+                              >
+                                <Edit3 className="w-3.5 h-3.5" />
+                                <span>Edit Entry</span>
+                              </button>
+                            )}
 
                             <button
                               onClick={() => handleOpenDelete(entry)}
@@ -394,29 +443,58 @@ export const TeamLeadPortal: React.FC = () => {
                           <tr className="bg-[#050A14] border-b border-white/10">
                             <td colSpan={7} className="p-4 sm:p-6 space-y-4">
                               <div className="grid grid-cols-1 md:grid-cols-3 gap-3 p-3.5 rounded-xl bg-white/5 border border-white/5 text-xs text-slate-300">
-                                <div>
-                                  <span className="text-[10px] uppercase text-slate-400 font-bold block">
-                                    Width & Depth:
+                                <div className="space-y-1">
+                                  <span className="text-[10px] uppercase text-blue-400 font-bold block">
+                                    📋 Morning Planned Execution:
                                   </span>
-                                  <span className="font-mono text-white">
-                                    Width: {entry.widthM ?? 'N/A'} m | Depth: {entry.depthMm ?? 'N/A'} mm
+                                  <span className="font-mono text-white block">
+                                    Ch. {entry.plannedFromChainageText || (entry.fromChainageM / 1000).toFixed(3)} → {entry.plannedToChainageText || (entry.toChainageM / 1000).toFixed(3)} ({entry.plannedLengthM || entry.lengthM}m)
                                   </span>
+                                  <span className="text-[11px] text-slate-400 block font-mono">
+                                    Width: {entry.plannedWidthM ?? entry.widthM ?? '3.5'}m | Depth: {entry.plannedDepthMm ?? entry.depthMm ?? 'N/A'}mm | Plan: <strong className="text-white">{entry.plannedQty || entry.calculatedQty || 'N/A'} {entry.unit}</strong>
+                                  </span>
+                                  {entry.plannedRemarks && (
+                                    <span className="italic text-[11px] text-slate-400 block">
+                                      Plan Note: {entry.plannedRemarks}
+                                    </span>
+                                  )}
                                 </div>
-                                <div>
-                                  <span className="text-[10px] uppercase text-slate-400 font-bold block">
-                                    Calculated Quantity vs Variance:
+
+                                <div className="space-y-1">
+                                  <span className="text-[10px] uppercase text-[#00E599] font-bold block">
+                                    ⚡ Evening Actual Execution:
                                   </span>
-                                  <span className="font-mono text-white">
-                                    Calc: {entry.calculatedQty ?? 'N/A'} | Variance: {entry.varianceQty ?? 0}
+                                  <span className="font-mono text-white block">
+                                    {entry.actualFromChainageM !== null && entry.actualFromChainageM !== undefined
+                                      ? `Ch. ${(entry.actualFromChainageM / 1000).toFixed(3)} → ${(entry.actualToChainageM / 1000).toFixed(3)} (${entry.actualLengthM || 0}m)`
+                                      : 'Not yet recorded (Pending evening survey)'}
                                   </span>
+                                  <span className="text-[11px] text-slate-400 block font-mono">
+                                    Achieved: <strong className="text-[#00E599]">{entry.actualAchievedQty ?? entry.achievedToday ?? 0} {entry.unit}</strong>
+                                  </span>
+                                  {entry.actualRemarks && (
+                                    <span className="italic text-[11px] text-slate-400 block">
+                                      Field Note: {entry.actualRemarks}
+                                    </span>
+                                  )}
                                 </div>
-                                <div>
-                                  <span className="text-[10px] uppercase text-slate-400 font-bold block">
-                                    Remarks / Notes:
+
+                                <div className="space-y-1">
+                                  <span className="text-[10px] uppercase text-amber-400 font-bold block">
+                                    📊 Planned vs Actual Balance:
                                   </span>
-                                  <span className="italic text-slate-300">
-                                    {entry.remarks || 'No notes provided'}
-                                  </span>
+                                  <div className="flex items-center justify-between text-xs font-mono">
+                                    <span className="text-slate-400">Pending Qty:</span>
+                                    <span className="font-bold text-amber-300">{entry.pendingQty ?? 0} {entry.unit}</span>
+                                  </div>
+                                  <div className="flex items-center justify-between text-xs font-mono">
+                                    <span className="text-slate-400">Achievement:</span>
+                                    <span className="font-bold text-emerald-400">{entry.achievementPercent ?? (entry.entryStage === 'BEFORE' ? 0 : 100)}%</span>
+                                  </div>
+                                  <div className="flex items-center justify-between text-xs font-mono">
+                                    <span className="text-slate-400">Status:</span>
+                                    <span className="font-bold text-white">{entry.status || (entry.entryStage === 'BEFORE' ? 'PLANNED' : 'COMPLETED')}</span>
+                                  </div>
                                 </div>
                               </div>
 

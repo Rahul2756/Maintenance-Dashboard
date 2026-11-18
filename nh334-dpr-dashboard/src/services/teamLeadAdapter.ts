@@ -17,6 +17,24 @@ export interface BackendWorkEntry {
   widthM?: number | null;
   depthMm?: number | null;
   achievedToday: number;
+  entryStage?: 'BEFORE' | 'COMPLETED';
+  status?: 'PLANNED' | 'PARTIALLY_COMPLETED' | 'COMPLETED' | 'PENDING';
+  plannedFromChainageM?: number | null;
+  plannedToChainageM?: number | null;
+  plannedLengthM?: number | null;
+  plannedWidthM?: number | null;
+  plannedDepthMm?: number | null;
+  plannedQty?: number | null;
+  plannedRemarks?: string;
+  actualFromChainageM?: number | null;
+  actualToChainageM?: number | null;
+  actualLengthM?: number | null;
+  actualWidthM?: number | null;
+  actualDepthMm?: number | null;
+  actualAchievedQty?: number | null;
+  actualRemarks?: string;
+  pendingQty?: number;
+  achievementPercent?: number;
   calculatedQty?: number | null;
   varianceQty?: number | null;
   remarks?: string;
@@ -102,6 +120,24 @@ export function transformWorkEntryToActualDPRRow(
       : '',
     source: 'team_lead',
     workEntryId: entry._id,
+    entryStage: entry.entryStage || 'COMPLETED',
+    status: entry.status || (entry.entryStage === 'BEFORE' ? 'PLANNED' : 'COMPLETED'),
+    plannedFromChainage: entry.plannedFromChainageM ? Number((entry.plannedFromChainageM / 1000).toFixed(3)) : fromKm,
+    plannedToChainage: entry.plannedToChainageM ? Number((entry.plannedToChainageM / 1000).toFixed(3)) : toKm,
+    plannedLength: entry.plannedLengthM ?? entry.lengthM,
+    plannedWidth: entry.plannedWidthM ?? entry.widthM ?? 3.5,
+    plannedDepth: entry.plannedDepthMm ?? entry.depthMm,
+    plannedQty: entry.plannedQty ?? null,
+    plannedRemarks: entry.plannedRemarks || '',
+    actualFromChainage: entry.actualFromChainageM ? Number((entry.actualFromChainageM / 1000).toFixed(3)) : fromKm,
+    actualToChainage: entry.actualToChainageM ? Number((entry.actualToChainageM / 1000).toFixed(3)) : toKm,
+    actualLength: entry.actualLengthM ?? entry.lengthM,
+    actualWidth: entry.actualWidthM ?? entry.widthM ?? 3.5,
+    actualDepth: entry.actualDepthMm ?? entry.depthMm,
+    actualAchievedQty: entry.actualAchievedQty ?? entry.achievedToday,
+    actualRemarks: entry.actualRemarks || '',
+    pendingQty: entry.pendingQty ?? Math.max(0, (entry.plannedQty || 0) - entry.achievedToday),
+    achievementPercent: entry.achievementPercent ?? (entry.plannedQty && entry.plannedQty > 0 ? Math.min(100, Math.round((entry.achievedToday / entry.plannedQty) * 10000) / 100) : 100),
     photoCount: photoSummary?.count || 0,
     isVerified: photoSummary?.isVerified || false,
     teamLeadName,
