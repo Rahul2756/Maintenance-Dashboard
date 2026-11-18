@@ -5,6 +5,7 @@ import { healthRouter } from './routes/health.routes';
 import { authRouter } from './routes/auth.routes';
 import { workEntryRouter } from './routes/workEntry.routes';
 import { WorkEntryController } from './controllers/workEntry.controller';
+import { PhotoController } from './controllers/photo.controller';
 import { authenticateJwt } from './middleware/auth.middleware';
 import { errorHandler, notFoundHandler } from './middleware/errorHandler';
 
@@ -70,6 +71,8 @@ export function createApp(): Application {
   app.use('/api', healthRouter);
   app.use('/api/auth', authRouter);
   app.use('/api/work-entries', workEntryRouter);
+  app.get('/api/photos/:photoId/file', authenticateJwt, PhotoController.getPhotoFileById);
+  app.get('/api/photos/file/*', authenticateJwt, PhotoController.getPhotoFile);
   app.get('/api/activities', authenticateJwt, WorkEntryController.listActivities);
   app.get('/api/project', authenticateJwt, WorkEntryController.getProjectInfo);
 

@@ -256,7 +256,7 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
             plannedLengthM: entryToEdit.plannedLengthM ?? entryToEdit.lengthM,
             plannedWidthM: entryToEdit.plannedWidthM ?? entryToEdit.widthM ?? 3.5,
             plannedDepthMm: entryToEdit.plannedDepthMm ?? entryToEdit.depthMm ?? '',
-            plannedQty: entryToEdit.plannedQty ?? entryToEdit.calculatedQty ?? (entryToEdit.lengthM && entryToEdit.widthM ? entryToEdit.lengthM * entryToEdit.widthM : ''),
+            plannedQty: entryToEdit.plannedQty ?? entryToEdit.calculatedQty ?? '',
             plannedRemarks: entryToEdit.plannedRemarks || entryToEdit.remarks || '',
             actualFromChainageM: entryToEdit.actualFromChainageM ?? entryToEdit.fromChainageM,
             actualToChainageM: entryToEdit.actualToChainageM ?? entryToEdit.toChainageM,
@@ -822,7 +822,7 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
                   currentStep === 1 ? 'bg-[#00E599] text-black font-bold shadow-xs' : 'bg-white/10 text-slate-400 hover:text-white'
                 }`}
               >
-                <span>1. Morning Plan ({entries.length})</span>
+                <span>1. Before Work ({entries.length})</span>
               </button>
               <span className="text-slate-600">→</span>
               <button
@@ -832,7 +832,7 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
                   currentStep === 2 ? 'bg-[#00E599] text-black font-bold shadow-xs' : 'bg-white/10 text-slate-400 hover:text-white'
                 }`}
               >
-                <span>2. Evening Actual ({entries.length})</span>
+                <span>2. After Work ({entries.length})</span>
               </button>
             </div>
 

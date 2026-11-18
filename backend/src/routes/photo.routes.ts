@@ -82,3 +82,10 @@ photoRouter.get('/', PhotoController.listPhotos);
  * @access  Authenticated (Team Lead own entry; Admin all)
  */
 photoRouter.get('/file/*', PhotoController.getPhotoFile);
+
+/**
+ * @route   GET /api/work-entries/:entryId/photos/:photoId/file
+ * @desc    Stream protected photo file directly by photo ID
+ * @access  Authenticated (Team Lead own entry; Admin all)
+ */
+photoRouter.get('/:photoId/file', PhotoController.getPhotoFileById);

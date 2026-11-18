@@ -420,4 +420,42 @@ export class PhotoService {
       mimeType: photo.mimeType || 'application/octet-stream',
     };
   }
+
+  /**
+   * Resolves physical file path directly by photo ID
+   */
+  public static async getPhotoFileById(
+    user: AuthUserPayload,
+    photoId: string
+  ): Promise<{ absolutePath: string; mimeType: string }> {
+    if (!mongoose.Types.ObjectId.isValid(photoId)) {
+      const err = new Error('Invalid photo ID format.');
+      (err as any).statusCode = 400;
+      throw err;
+    }
+
+    const photo = await WorkPhoto.findById(photoId).exec();
+    if (!photo || !photo.storageKey || photo.uploadStatus !== 'UPLOADED') {
+      const err = new Error('Photo not found or file not available.');
+      (err as any).statusCode = 404;
+      throw err;
+    }
+
+    // Authorize user against the parent entry
+    await this.resolveAndAuthorizeEntry(user, String(photo.workEntryId));
+
+    const absolutePath = storageAdapter.getAbsoluteFilePath(photo.storageKey);
+    const exists = await storageAdapter.exists(photo.storageKey);
+
+    if (!exists) {
+      const err = new Error('Photo file not found on disk.');
+      (err as any).statusCode = 404;
+      throw err;
+    }
+
+    return {
+      absolutePath,
+      mimeType: photo.mimeType || 'application/octet-stream',
+    };
+  }
 }

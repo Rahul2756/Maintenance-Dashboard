@@ -275,12 +275,12 @@ export class WorkEntryService {
         return { entry, cumulativeAchievement };
       } catch (err) {
         if (session) {
-          await session.abortTransaction().catch(() => {});
+          await session.abortTransaction().catch(() => { });
         }
         throw err;
       } finally {
         if (session) {
-          session.endSession().catch(() => {});
+          session.endSession().catch(() => { });
         }
       }
     });
@@ -511,8 +511,8 @@ export class WorkEntryService {
         entry.activityName.toLowerCase() === 'bc'
           ? [40]
           : ['milling', 'dbm'].includes(entry.activityName.toLowerCase())
-          ? [50, 55, 60]
-          : [],
+            ? [50, 55, 60]
+            : [],
     } as unknown as IActivity;
 
     const targetWorkDate = input.workDate ?? entry.workDate;
@@ -608,13 +608,9 @@ export class WorkEntryService {
       }
 
       if (changedFields.length === 0) {
-        // Idempotent update: No fields changed, return existing record cleanly without creating redundant audit logs
-        const cumulative = await this.getCumulativeAchievement(entry.projectId, entry.activityName);
-        return {
-          entry,
-          cumulativeAchievement: cumulative,
-          auditLogId: '',
-        };
+        const err = new Error('No fields were modified in this update request.');
+        (err as any).statusCode = 400;
+        throw err;
       }
 
       // Execute atomic transaction for entry update + audit log creation
@@ -718,12 +714,12 @@ export class WorkEntryService {
         };
       } catch (err) {
         if (session) {
-          await session.abortTransaction().catch(() => {});
+          await session.abortTransaction().catch(() => { });
         }
         throw err;
       } finally {
         if (session) {
-          session.endSession().catch(() => {});
+          session.endSession().catch(() => { });
         }
       }
     });
@@ -833,12 +829,12 @@ export class WorkEntryService {
       };
     } catch (err) {
       if (session) {
-        await session.abortTransaction().catch(() => {});
+        await session.abortTransaction().catch(() => { });
       }
       throw err;
     } finally {
       if (session) {
-        session.endSession().catch(() => {});
+        session.endSession().catch(() => { });
       }
     }
   }

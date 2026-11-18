@@ -187,4 +187,35 @@ export class PhotoController {
       });
     }
   }
+
+  /**
+   * GET /api/photos/:photoId/file
+   * Streams protected photo file directly by photo ID
+   */
+  public static async getPhotoFileById(req: Request, res: Response): Promise<void> {
+    try {
+      if (!req.user) {
+        res.status(401).json({
+          success: false,
+          error: 'Authentication required.',
+        });
+        return;
+      }
+
+      const photoId = String(req.params.photoId || req.params.id);
+      const { absolutePath, mimeType } = await PhotoService.getPhotoFileById(
+        req.user,
+        photoId
+      );
+
+      res.setHeader('Content-Type', mimeType);
+      res.sendFile(absolutePath);
+    } catch (err: any) {
+      const statusCode = err.statusCode || 500;
+      res.status(statusCode).json({
+        success: false,
+        error: err.message || 'Failed to access photo file.',
+      });
+    }
+  }
 }

@@ -11,6 +11,7 @@ export interface UserProfile {
 
 export interface ApiFetchOptions extends RequestInit {
   responseType?: 'json' | 'blob' | 'text';
+  noRetry?: boolean;
 }
 
 export interface ApiError extends Error {
@@ -73,10 +74,32 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         headers.set('Content-Type', 'application/json');
       }
 
-      const res = await fetch(url, {
-        ...options,
-        headers,
-      });
+      let res: Response;
+      try {
+        res = await fetch(url, {
+          ...options,
+          headers,
+        });
+
+        // Automatically retry once if proxy returns 502/503 during momentary backend restarts
+        if ((res.status === 502 || res.status === 503) && !options.noRetry) {
+          await new Promise((resolve) => setTimeout(resolve, 800));
+          res = await fetch(url, {
+            ...options,
+            headers,
+          });
+        }
+      } catch (networkErr: any) {
+        if (!options.noRetry) {
+          await new Promise((resolve) => setTimeout(resolve, 800));
+          res = await fetch(url, {
+            ...options,
+            headers,
+          });
+        } else {
+          throw networkErr;
+        }
+      }
 
       if (!res.ok) {
         let errorData: any = null;

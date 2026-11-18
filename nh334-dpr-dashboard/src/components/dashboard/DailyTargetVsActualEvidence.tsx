@@ -508,7 +508,9 @@ export const DailyTargetVsActualEvidence: React.FC<DailyTargetVsActualEvidencePr
                               className="group relative rounded-xl overflow-hidden border border-white/10 bg-black aspect-video cursor-pointer hover:border-[#00E599]/60 transition-all shadow-md"
                             >
                               <AuthenticatedImage
-                                src={`/api/photos/${photo._id}/file`}
+                                src={photo.storageKey
+                                  ? `/api/work-entries/${entry._id}/photos/file/${encodeURIComponent(photo.storageKey)}`
+                                  : `/api/photos/${photo._id}/file`}
                                 alt={photo.originalFileName || 'Before work photo'}
                                 className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                               />
@@ -572,7 +574,9 @@ export const DailyTargetVsActualEvidence: React.FC<DailyTargetVsActualEvidencePr
                               className="group relative rounded-xl overflow-hidden border border-white/10 bg-black aspect-video cursor-pointer hover:border-cyan-400/60 transition-all shadow-md"
                             >
                               <AuthenticatedImage
-                                src={`/api/photos/${photo._id}/file`}
+                                src={photo.storageKey
+                                  ? `/api/work-entries/${entry._id}/photos/file/${encodeURIComponent(photo.storageKey)}`
+                                  : `/api/photos/${photo._id}/file`}
                                 alt={photo.originalFileName || 'After work photo'}
                                 className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                               />
@@ -687,7 +691,9 @@ export const DailyTargetVsActualEvidence: React.FC<DailyTargetVsActualEvidencePr
                   {comparisonModal.beforePhoto ? (
                     <div style={{ transform: `scale(${zoomScale})`, transition: 'transform 0.2s ease-out' }}>
                       <AuthenticatedImage
-                        src={`/api/photos/${comparisonModal.beforePhoto._id}/file`}
+                        src={comparisonModal.beforePhoto.storageKey
+                          ? `/api/work-entries/${comparisonModal.entry?._id || comparisonModal.beforePhoto.workEntryId}/photos/file/${encodeURIComponent(comparisonModal.beforePhoto.storageKey)}`
+                          : `/api/photos/${comparisonModal.beforePhoto._id}/file`}
                         alt="Before photo preview"
                         className="max-h-[60vh] max-w-full object-contain rounded-lg shadow-lg"
                       />
@@ -716,7 +722,9 @@ export const DailyTargetVsActualEvidence: React.FC<DailyTargetVsActualEvidencePr
                   {comparisonModal.afterPhoto ? (
                     <div style={{ transform: `scale(${zoomScale})`, transition: 'transform 0.2s ease-out' }}>
                       <AuthenticatedImage
-                        src={`/api/photos/${comparisonModal.afterPhoto._id}/file`}
+                        src={comparisonModal.afterPhoto.storageKey
+                          ? `/api/work-entries/${comparisonModal.entry?._id || comparisonModal.afterPhoto.workEntryId}/photos/file/${encodeURIComponent(comparisonModal.afterPhoto.storageKey)}`
+                          : `/api/photos/${comparisonModal.afterPhoto._id}/file`}
                         alt="After photo preview"
                         className="max-h-[60vh] max-w-full object-contain rounded-lg shadow-lg"
                       />
