@@ -48,6 +48,8 @@ export interface WorkEntryDraft {
   plannedLengthM?: number | '';
   isLengthConfirmed?: boolean;
   confirmedLengthM?: number | null;
+  isQuantityConfirmed?: boolean;
+  confirmedQty?: number | null;
   plannedWidthM?: number | '';
   plannedDepthMm?: number | '';
   plannedDepthM?: number | '';
@@ -111,6 +113,8 @@ const createEmptyDraft = (date: string = '', defaultActivityId: string = ''): Wo
   status: 'PLANNED',
   isLengthConfirmed: false,
   confirmedLengthM: null,
+  isQuantityConfirmed: false,
+  confirmedQty: null,
   plannedWidthM: 3.5,
   plannedDepthMm: '',
   plannedDepthM: '',
@@ -264,6 +268,8 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
             plannedLengthM: entryToEdit.plannedLengthM ?? entryToEdit.lengthM,
             isLengthConfirmed: !!(entryToEdit.fromChainageM && entryToEdit.toChainageM),
             confirmedLengthM: (entryToEdit.fromChainageM && entryToEdit.toChainageM) ? Math.abs(entryToEdit.toChainageM - entryToEdit.fromChainageM) : null,
+            isQuantityConfirmed: !!(entryToEdit.plannedQty || entryToEdit.calculatedQty),
+            confirmedQty: entryToEdit.plannedQty ?? entryToEdit.calculatedQty ?? null,
             plannedWidthM: entryToEdit.plannedWidthM ?? entryToEdit.widthM ?? 3.5,
             plannedDepthMm: entryToEdit.plannedDepthMm ?? entryToEdit.depthMm ?? '',
             plannedDepthM: entryToEdit.plannedDepthM ?? (entryToEdit.plannedDepthMm ? (entryToEdit.plannedDepthMm > 1 ? entryToEdit.plannedDepthMm / 1000 : entryToEdit.plannedDepthMm) : (entryToEdit.depthMm ? (entryToEdit.depthMm > 1 ? entryToEdit.depthMm / 1000 : entryToEdit.depthMm) : '')),
@@ -324,6 +330,35 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
         if (field === 'fromChainageM' || field === 'toChainageM') {
           updated.isLengthConfirmed = false;
           updated.confirmedLengthM = null;
+          updated.isQuantityConfirmed = false;
+          updated.confirmedQty = null;
+          updated.plannedQty = '';
+        }
+
+        // Invalidate quantity confirmation if dimensions change
+        if (field === 'plannedWidthM' || field === 'widthM' || field === 'plannedDepthM') {
+          updated.isQuantityConfirmed = false;
+          updated.confirmedQty = null;
+          updated.plannedQty = '';
+        }
+
+        // When switching activity, reset quantity confirmation, clear old quantity/depth, and set defaults
+        if (field === 'activityId') {
+          updated.isQuantityConfirmed = false;
+          updated.confirmedQty = null;
+          updated.plannedQty = '';
+          const newAct = activities.find((a) => a._id === value);
+          if (newAct?.unit !== 'Cum') {
+            updated.plannedDepthM = '';
+            updated.plannedDepthMm = '';
+            updated.depthMm = '';
+          } else {
+            if (!updated.plannedDepthM) {
+              updated.plannedDepthM = newAct.name.toUpperCase().includes('BC') ? 0.040 : 0.050;
+              updated.plannedDepthMm = Math.round(updated.plannedDepthM * 1000);
+              updated.depthMm = updated.plannedDepthMm;
+            }
+          }
         }
 
         // Synchronize Planned Depth (m <-> mm)
@@ -494,11 +529,11 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
   };
 
   // EXPLICIT SAVE ACTION: Save Morning Planned Work (Persists to MongoDB with status: PLANNED)
-  const handleSaveMorningPlan = async (e?: React.FormEvent) => {
+  const handleSaveMorningPlan = async (e?: React.FormEvent): Promise<boolean> => {
     if (e) e.preventDefault();
     if (!isAuthenticated) {
       openLoginModal();
-      return;
+      return false;
     }
 
     setGlobalFormError(null);
@@ -509,7 +544,7 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
       const draft = entries[i];
       if (!draft.workDate || !draft.activityId || draft.fromChainageM === '' || draft.toChainageM === '') {
         setGlobalFormError(`Entry ${i + 1}: Please fill in Work Date, Activity, Side, Lane, and Chainages.`);
-        return;
+        return false;
       }
 
       const fromM = Number(draft.fromChainageM);
@@ -517,18 +552,48 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
 
       if (fromM >= toM) {
         setGlobalFormError(`Entry ${i + 1}: To Chainage (${toM}m) must be strictly greater than From Chainage (${fromM}m).`);
-        return;
+        return false;
       }
 
       if (fromM < 130560 || toM > 206220) {
         setGlobalFormError(`Entry ${i + 1}: Chainage values must lie within project corridor (130560m - 206220m).`);
-        return;
+        return false;
       }
 
       // Mandatory length confirmation check
       if (!draft.isLengthConfirmed) {
         setGlobalFormError(`Entry ${i + 1}: Please confirm the calculated planned work length (${Math.max(0, toM - fromM).toLocaleString()} m) before saving.`);
-        return;
+        return false;
+      }
+
+      const act = activities.find((a) => a._id === draft.activityId);
+      const isCum = act?.unit === 'Cum';
+      const isSqm = act?.unit === 'Sqm';
+      const isNos = act?.unit === 'Nos.';
+
+      // For Cum activities, Planned Depth is mandatory
+      if (isCum) {
+        const dM = draft.plannedDepthM !== undefined && draft.plannedDepthM !== ''
+          ? Number(draft.plannedDepthM)
+          : (draft.plannedDepthMm ? (draft.plannedDepthMm > 1 ? draft.plannedDepthMm / 1000 : draft.plannedDepthMm) : null);
+        if (!dM || dM <= 0) {
+          setGlobalFormError(`Entry ${i + 1}: Planned Depth (m) is required for ${act?.name || 'Cum activity'}.`);
+          return false;
+        }
+      }
+
+      // Mandatory Quantity confirmation check (for Sqm and Cum activities)
+      if ((isSqm || isCum) && !draft.isQuantityConfirmed) {
+        setGlobalFormError(`Entry ${i + 1}: Please confirm and accept the calculated planned quantity by ticking "Confirm and use calculated quantity".`);
+        return false;
+      }
+
+      if (isNos) {
+        const q = Number(draft.plannedQty);
+        if (!q || q <= 0) {
+          setGlobalFormError(`Entry ${i + 1}: Please enter a valid Planned Quantity for ${act?.name || 'activity'}.`);
+          return false;
+        }
       }
     }
 
@@ -536,7 +601,7 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
     const intraError = validateIntraSessionOverlaps();
     if (intraError) {
       setGlobalFormError(intraError);
-      return;
+      return false;
     }
 
     setIsSubmittingAll(true);
@@ -552,19 +617,25 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
         const toM = Number(draft.toChainageM);
         const lenM = toM - fromM;
         const widthM = draft.plannedWidthM !== undefined && draft.plannedWidthM !== '' ? Number(draft.plannedWidthM) : (draft.widthM !== '' ? Number(draft.widthM) : 3.5);
-        const depthMm = draft.plannedDepthMm !== undefined && draft.plannedDepthMm !== '' ? Number(draft.plannedDepthMm) : (draft.depthMm !== '' ? Number(draft.depthMm) : (act?.requiresDepth ? 50 : null));
-        const plannedDepthM = draft.plannedDepthM !== undefined && draft.plannedDepthM !== ''
-          ? Number(draft.plannedDepthM)
-          : (depthMm ? (depthMm > 1 ? depthMm / 1000 : depthMm) : null);
+        const isCum = act?.unit === 'Cum';
+        const depthMm = isCum
+          ? (draft.plannedDepthMm !== undefined && draft.plannedDepthMm !== '' ? Number(draft.plannedDepthMm) : (draft.depthMm !== '' ? Number(draft.depthMm) : 50))
+          : null;
+        const plannedDepthM = isCum
+          ? (draft.plannedDepthM !== undefined && draft.plannedDepthM !== ''
+              ? Number(draft.plannedDepthM)
+              : (depthMm ? (depthMm > 1 ? depthMm / 1000 : depthMm) : null))
+          : null;
 
-        // Auto-compute plannedQty if empty
+        // Auto-compute plannedQty from confirmedQty or explicit value
         let plannedQty = draft.plannedQty !== undefined && draft.plannedQty !== '' ? Number(draft.plannedQty) : 0;
+        if (plannedQty <= 0 && typeof draft.confirmedQty === 'number' && draft.confirmedQty > 0) {
+          plannedQty = Number(draft.confirmedQty);
+        }
         if (plannedQty <= 0 && lenM > 0 && widthM > 0) {
           if (act?.unit === 'Nos.') {
             plannedQty = 0;
-          } else if (act?.name.toLowerCase() === 'milling' || act?.name.toLowerCase() === 'tack coat' || act?.name.toLowerCase() === 'tackcoat') {
-            plannedQty = Math.round(lenM * widthM * 100) / 100;
-          } else if (act?.unit === 'Cum' || act?.name.toLowerCase() === 'dbm' || act?.name.toLowerCase() === 'bc') {
+          } else if (isCum) {
             const dM = plannedDepthM || (depthMm ? depthMm / 1000 : 0.050);
             plannedQty = Math.round(lenM * widthM * dM * 1000) / 1000;
           } else {
@@ -663,14 +734,17 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
         setGlobalFormError(
           'Some plans could not be saved due to validation or overlap conflicts. Please review highlighted entries.'
         );
+        return false;
       } else {
         onEntryCreatedOrUpdated();
         setMorningSavedSuccess(
           'Morning Planned Work saved successfully! The plan is registered in MongoDB with status PLANNED. You can close this form now and return in the evening, or click below to enter actual work.'
         );
+        return true;
       }
     } catch (err: any) {
       setGlobalFormError(err.message || 'Failed to save planned work.');
+      return false;
     } finally {
       setIsSubmittingAll(false);
     }
@@ -687,16 +761,28 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
     setGlobalFormError(null);
 
     // Verify mandatory chainage length confirmation before proceeding
-    const unconfirmed = entries.find((draft) => !draft.isLengthConfirmed);
-    if (unconfirmed) {
+    const unconfirmedLength = entries.find((draft) => !draft.isLengthConfirmed);
+    if (unconfirmedLength) {
       setGlobalFormError('Please confirm the calculated planned work length before proceeding to evening actual work.');
+      return;
+    }
+
+    // Verify mandatory quantity confirmation before proceeding
+    const unconfirmedQty = entries.find((draft) => {
+      const act = activities.find((a) => a._id === draft.activityId);
+      const isSqmOrCum = act ? act.unit === 'Sqm' || act.unit === 'Cum' : true;
+      return isSqmOrCum && !draft.isQuantityConfirmed;
+    });
+    if (unconfirmedQty) {
+      setGlobalFormError('Please confirm and accept the calculated planned quantity by ticking "Confirm and use calculated quantity" before proceeding.');
       return;
     }
 
     // Save morning plan first if any entry is not yet saved
     const hasUnsaved = entries.some((e) => !e.savedEntryId);
     if (hasUnsaved) {
-      await handleSaveMorningPlan();
+      const ok = await handleSaveMorningPlan();
+      if (!ok) return;
     }
 
     // Advance to Step 2
@@ -1234,6 +1320,9 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
                               type="button"
                               onClick={() => {
                                 updateDraftField(draft.localId, 'isLengthConfirmed', false);
+                                updateDraftField(draft.localId, 'isQuantityConfirmed', false);
+                                updateDraftField(draft.localId, 'confirmedQty', null);
+                                updateDraftField(draft.localId, 'plannedQty', '');
                                 const toEl = document.getElementById(`toChainage-${draft.localId}`);
                                 if (toEl) {
                                   toEl.focus();
@@ -1249,120 +1338,194 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
                       </div>
 
                       {/* Row 3b: Morning Planned Work Dimensions & Quantity */}
-                      {selectedActivity && (
-                        <div className="p-3.5 rounded-xl bg-blue-950/20 border border-blue-500/30 space-y-3">
-                          <div className="flex items-center justify-between text-xs">
-                            <span className="font-semibold text-blue-300 flex items-center gap-1.5">
-                              <Layers className="w-4 h-4 text-blue-400" /> Planned Parameters (Morning Plan)
-                            </span>
-                            <span className="text-blue-400 font-mono text-[11px] font-bold">
-                              Status: PLANNED
-                            </span>
-                          </div>
+                      {selectedActivity && (() => {
+                        const actUnit = selectedActivity?.unit || 'Sqm';
+                        const isCum = actUnit === 'Cum';
+                        const isSqm = actUnit === 'Sqm';
+                        const isNos = actUnit === 'Nos.';
 
-                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                            <div>
-                              <label className="block text-[11px] text-slate-300 mb-1">
-                                Planned Width (m) *
-                              </label>
-                              <input
-                                type="number"
-                                step="0.01"
-                                value={draft.plannedWidthM !== undefined && draft.plannedWidthM !== '' ? draft.plannedWidthM : (draft.widthM !== '' ? draft.widthM : 3.5)}
-                                onChange={(e) => {
-                                  const val = e.target.value === '' ? '' : Number(e.target.value);
-                                  updateDraftField(draft.localId, 'plannedWidthM', val);
-                                  updateDraftField(draft.localId, 'widthM', val);
-                                }}
-                                placeholder="3.5"
-                                className="w-full px-3 py-2 bg-[#141C2B] border border-white/15 rounded-xl text-sm font-mono text-white focus:outline-none focus:border-[#00E599]"
-                              />
+                        const currentWidth = typeof draft.plannedWidthM === 'number' && draft.plannedWidthM > 0
+                          ? draft.plannedWidthM
+                          : (typeof draft.widthM === 'number' && draft.widthM > 0 ? draft.widthM : 3.5);
+
+                        const currentDepthM = typeof draft.plannedDepthM === 'number' && draft.plannedDepthM > 0
+                          ? draft.plannedDepthM
+                          : (typeof draft.plannedDepthMm === 'number' && draft.plannedDepthMm > 0
+                            ? (draft.plannedDepthMm > 1 ? draft.plannedDepthMm / 1000 : draft.plannedDepthMm)
+                            : (isCum ? (selectedActivity.name.toUpperCase().includes('BC') ? 0.040 : 0.050) : null));
+
+                        let autoCalculatedQty: number | null = null;
+                        if (calcLength > 0 && currentWidth > 0) {
+                          if (isSqm) {
+                            autoCalculatedQty = Math.round(calcLength * currentWidth * 100) / 100;
+                          } else if (isCum && currentDepthM !== null && currentDepthM > 0) {
+                            autoCalculatedQty = Math.round(calcLength * currentWidth * currentDepthM * 1000) / 1000;
+                          }
+                        }
+
+                        // Determine approved depth pills for Cum activities
+                        const approvedDepths = selectedActivity.name.toUpperCase().includes('BC')
+                          ? [0.040, 0.050, 0.055, 0.060]
+                          : (selectedActivity.allowedDepthsMm?.length
+                              ? selectedActivity.allowedDepthsMm.map((mm: number) => mm / 1000)
+                              : [0.050, 0.055, 0.060]);
+
+                        return (
+                          <div className="p-3.5 rounded-xl bg-blue-950/20 border border-blue-500/30 space-y-3">
+                            <div className="flex items-center justify-between text-xs">
+                              <span className="font-semibold text-blue-300 flex items-center gap-1.5">
+                                <Layers className="w-4 h-4 text-blue-400" /> Planned Parameters (Morning Plan)
+                              </span>
+                              <span className="text-blue-400 font-mono text-[11px] font-bold">
+                                Status: PLANNED
+                              </span>
                             </div>
 
-                            <div>
-                              <label className="block text-[11px] text-slate-300 mb-1">
-                                Planned Depth (m) {selectedActivity.requiresDepth ? '*' : '(Optional)'}
-                              </label>
-                              <input
-                                type="number"
-                                step="0.001"
-                                min={0.010}
-                                max={0.200}
-                                value={draft.plannedDepthM !== undefined && draft.plannedDepthM !== '' ? draft.plannedDepthM : (draft.plannedDepthMm ? (draft.plannedDepthMm > 1 ? draft.plannedDepthMm / 1000 : draft.plannedDepthMm) : '')}
-                                onChange={(e) => {
-                                  const val = e.target.value === '' ? '' : Number(e.target.value);
-                                  updateDraftField(draft.localId, 'plannedDepthM', val);
-                                }}
-                                placeholder={
-                                  selectedActivity?.allowedDepthsMm?.length
-                                    ? selectedActivity.allowedDepthsMm.map((mm: number) => (mm / 1000).toFixed(3)).join(' / ')
-                                    : '0.050'
-                                }
-                                className="w-full px-3 py-2 bg-[#141C2B] border border-white/15 rounded-xl text-sm font-mono text-white focus:outline-none focus:border-[#00E599]"
-                              />
+                            <div className={`grid grid-cols-1 ${isCum ? 'sm:grid-cols-3' : 'sm:grid-cols-2'} gap-3`}>
+                              {/* Planned Width */}
+                              <div>
+                                <label className="block text-[11px] text-slate-300 mb-1">
+                                  Planned Width (m) *
+                                </label>
+                                <input
+                                  type="number"
+                                  step="0.01"
+                                  value={draft.plannedWidthM !== undefined && draft.plannedWidthM !== '' ? draft.plannedWidthM : (draft.widthM !== '' ? draft.widthM : 3.5)}
+                                  onChange={(e) => {
+                                    const val = e.target.value === '' ? '' : Number(e.target.value);
+                                    updateDraftField(draft.localId, 'plannedWidthM', val);
+                                    updateDraftField(draft.localId, 'widthM', val);
+                                  }}
+                                  placeholder="3.5"
+                                  className="w-full px-3 py-2 bg-[#141C2B] border border-white/15 rounded-xl text-sm font-mono text-white focus:outline-none focus:border-[#00E599]"
+                                />
+                              </div>
 
-                              {/* Approved Depth Pills in Metres */}
-                              {selectedActivity.requiresDepth && selectedActivity?.allowedDepthsMm?.length > 0 && (
-                                <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
-                                  <span className="text-[10px] text-slate-400 font-mono">Approved:</span>
-                                  {selectedActivity.allowedDepthsMm.map((mm: number) => {
-                                    const mVal = mm / 1000;
-                                    const currentD = Number(draft.plannedDepthM || (draft.plannedDepthMm ? (draft.plannedDepthMm > 1 ? draft.plannedDepthMm / 1000 : draft.plannedDepthMm) : 0));
-                                    const isSelected = Math.abs(currentD - mVal) < 0.0001;
-                                    return (
-                                      <button
-                                        key={mm}
-                                        type="button"
-                                        onClick={() => updateDraftField(draft.localId, 'plannedDepthM', mVal)}
-                                        className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold transition-all cursor-pointer ${
-                                          isSelected
-                                            ? 'bg-[#00E599] text-black border border-[#00E599]'
-                                            : 'bg-white/5 hover:bg-white/10 text-slate-300 border border-white/10'
-                                        }`}
-                                      >
-                                        {mVal.toFixed(3)} m
-                                      </button>
-                                    );
-                                  })}
+                              {/* Planned Depth (m) - ONLY RENDERED FOR CUM ACTIVITIES (Hidden completely for Sqm/Nos) */}
+                              {isCum && (
+                                <div>
+                                  <label className="block text-[11px] text-slate-300 mb-1">
+                                    Planned Depth (m) *
+                                  </label>
+                                  <input
+                                    type="number"
+                                    step="0.001"
+                                    min={0.010}
+                                    max={0.200}
+                                    value={draft.plannedDepthM !== undefined && draft.plannedDepthM !== '' ? draft.plannedDepthM : (draft.plannedDepthMm ? (draft.plannedDepthMm > 1 ? draft.plannedDepthMm / 1000 : draft.plannedDepthMm) : '')}
+                                    onChange={(e) => {
+                                      const val = e.target.value === '' ? '' : Number(e.target.value);
+                                      updateDraftField(draft.localId, 'plannedDepthM', val);
+                                    }}
+                                    placeholder={approvedDepths[0]?.toFixed(3) || '0.050'}
+                                    className="w-full px-3 py-2 bg-[#141C2B] border border-white/15 rounded-xl text-sm font-mono text-white focus:outline-none focus:border-[#00E599]"
+                                  />
+
+                                  {/* Approved Depth Pills in Metres */}
+                                  <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                                    <span className="text-[10px] text-slate-400 font-mono">Approved:</span>
+                                    {approvedDepths.map((mVal: number) => {
+                                      const currentD = Number(draft.plannedDepthM || (draft.plannedDepthMm ? (draft.plannedDepthMm > 1 ? draft.plannedDepthMm / 1000 : draft.plannedDepthMm) : 0));
+                                      const isSelected = Math.abs(currentD - mVal) < 0.0001;
+                                      return (
+                                        <button
+                                          key={mVal}
+                                          type="button"
+                                          onClick={() => updateDraftField(draft.localId, 'plannedDepthM', mVal)}
+                                          className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold transition-all cursor-pointer ${
+                                            isSelected
+                                              ? 'bg-[#00E599] text-black border border-[#00E599]'
+                                              : 'bg-white/5 hover:bg-white/10 text-slate-300 border border-white/10'
+                                          }`}
+                                        >
+                                          {mVal.toFixed(3)} m
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
                                 </div>
                               )}
-                            </div>
 
-                            <div>
-                              <label className="block text-[11px] text-slate-300 mb-1">
-                                Planned Quantity ({selectedActivity.unit}) *
-                              </label>
-                              <input
-                                type="number"
-                                step="0.01"
-                                value={draft.plannedQty !== undefined && draft.plannedQty !== '' ? draft.plannedQty : ''}
-                                onChange={(e) =>
-                                  updateDraftField(
-                                    draft.localId,
-                                    'plannedQty',
-                                    e.target.value === '' ? '' : Number(e.target.value)
-                                  )
-                                }
-                                placeholder={
-                                  calcLength > 0
-                                    ? String(
-                                        selectedActivity.unit === 'Cum'
-                                          ? Math.round(
-                                              calcLength *
-                                                Number(draft.plannedWidthM || draft.widthM || 3.5) *
-                                                (Number(draft.plannedDepthM || (draft.plannedDepthMm ? (draft.plannedDepthMm > 1 ? draft.plannedDepthMm / 1000 : draft.plannedDepthMm) : 0.050))) *
-                                                1000
-                                            ) / 1000
-                                          : Math.round(calcLength * Number(draft.plannedWidthM || draft.widthM || 3.5) * 100) / 100
+                              {/* Planned Quantity */}
+                              <div>
+                                <label className="block text-[11px] text-slate-300 mb-1">
+                                  Planned Quantity ({selectedActivity.unit}) *
+                                </label>
+                                {isNos ? (
+                                  <input
+                                    type="number"
+                                    step="1"
+                                    min="1"
+                                    value={draft.plannedQty !== undefined && draft.plannedQty !== '' ? draft.plannedQty : ''}
+                                    onChange={(e) =>
+                                      updateDraftField(
+                                        draft.localId,
+                                        'plannedQty',
+                                        e.target.value === '' ? '' : Math.round(Number(e.target.value))
                                       )
-                                    : 'Auto-calculated'
-                                }
-                                className="w-full px-3 py-2 bg-[#141C2B] border border-white/15 rounded-xl text-sm font-mono text-white focus:outline-none focus:border-[#00E599]"
-                              />
+                                    }
+                                    placeholder="Enter units (e.g. 50)"
+                                    className="w-full px-3 py-2 bg-[#141C2B] border border-white/15 rounded-xl text-sm font-mono text-white focus:outline-none focus:border-[#00E599]"
+                                  />
+                                ) : (
+                                  <div>
+                                    <input
+                                      type="text"
+                                      readOnly
+                                      value={
+                                        autoCalculatedQty !== null
+                                          ? autoCalculatedQty.toLocaleString(undefined, { minimumFractionDigits: 0, maximumFractionDigits: isCum ? 3 : 2 })
+                                          : (draft.plannedQty !== '' ? String(draft.plannedQty) : '')
+                                      }
+                                      placeholder="Auto-calculated"
+                                      className={`w-full px-3 py-2 bg-[#141C2B] border rounded-xl text-sm font-mono transition-colors ${
+                                        draft.isQuantityConfirmed
+                                          ? 'border-[#00E599] text-[#00E599] font-bold bg-[#00E599]/10'
+                                          : 'border-white/15 text-slate-200 cursor-not-allowed'
+                                      }`}
+                                    />
+
+                                    {/* Confirmation Checkbox directly below Planned Quantity */}
+                                    <div className="mt-2 flex items-center gap-2">
+                                      <input
+                                        type="checkbox"
+                                        id={`confirm-qty-${draft.localId}`}
+                                        checked={Boolean(draft.isQuantityConfirmed)}
+                                        disabled={autoCalculatedQty === null || autoCalculatedQty <= 0}
+                                        onChange={(e) => {
+                                          const checked = e.target.checked;
+                                          if (checked) {
+                                            if (autoCalculatedQty !== null && autoCalculatedQty > 0) {
+                                              updateDraftField(draft.localId, 'isQuantityConfirmed', true);
+                                              updateDraftField(draft.localId, 'confirmedQty', autoCalculatedQty);
+                                              updateDraftField(draft.localId, 'plannedQty', autoCalculatedQty);
+                                            }
+                                          } else {
+                                            updateDraftField(draft.localId, 'isQuantityConfirmed', false);
+                                            updateDraftField(draft.localId, 'confirmedQty', null);
+                                            updateDraftField(draft.localId, 'plannedQty', '');
+                                          }
+                                        }}
+                                        className="w-4 h-4 rounded text-[#00E599] bg-[#141C2B] border-white/20 focus:ring-[#00E599] focus:ring-offset-0 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                                      />
+                                      <label
+                                        htmlFor={`confirm-qty-${draft.localId}`}
+                                        className={`text-xs cursor-pointer select-none transition-colors ${
+                                          draft.isQuantityConfirmed
+                                            ? 'text-[#00E599] font-semibold'
+                                            : (autoCalculatedQty !== null ? 'text-slate-300 hover:text-white' : 'text-slate-500 cursor-not-allowed')
+                                        }`}
+                                      >
+                                        Confirm and use calculated quantity
+                                      </label>
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
                             </div>
                           </div>
-                        </div>
-                      )}
+                        );
+                      })()}
 
                       {/* Remarks */}
                       <div>
