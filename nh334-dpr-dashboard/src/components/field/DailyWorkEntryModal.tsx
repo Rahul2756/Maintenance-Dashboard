@@ -196,6 +196,10 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
   // Fetch Photos & Verification Status for a specific entry
   const fetchPhotosForEntry = useCallback(
     async (localId: string, entryId: string) => {
+      if (!entryId || !/^[0-9a-fA-F]{24}$/.test(entryId)) {
+        return;
+      }
+
       setEntries((prev) =>
         prev.map((e) => (e.localId === localId ? { ...e, isLoadingPhotos: true } : e))
       );
@@ -1267,7 +1271,7 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
                               <div className="flex items-center justify-between text-xs">
                                 <span className="text-slate-400 font-sans">Corridor Extents:</span>
                                 <span className="text-cyan-300 font-bold">
-                                  From Ch. {formatChainagePlus(Number(draft.fromChainageM) / 1000)} → To Ch. {formatChainagePlus(Number(draft.toChainageM) / 1000)}
+                                  From {formatChainagePlus(Number(draft.fromChainageM) / 1000)} → To {formatChainagePlus(Number(draft.toChainageM) / 1000)}
                                 </span>
                               </div>
                             </div>
@@ -1313,7 +1317,7 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
                             <div className="flex items-center gap-2 text-emerald-400 font-mono">
                               <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-400" />
                               <span>
-                                <strong className="text-white">Confirmed Length:</strong> {calcLength.toLocaleString()} m (From Ch. {formatChainagePlus(Number(draft.fromChainageM) / 1000)} → To Ch. {formatChainagePlus(Number(draft.toChainageM) / 1000)})
+                                <strong className="text-white">Confirmed Length:</strong> {calcLength.toLocaleString()} m (From {formatChainagePlus(Number(draft.fromChainageM) / 1000)} → To {formatChainagePlus(Number(draft.toChainageM) / 1000)})
                               </span>
                             </div>
                             <button

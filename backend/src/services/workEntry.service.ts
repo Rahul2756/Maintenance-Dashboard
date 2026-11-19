@@ -16,7 +16,7 @@ import {
 import { KeyedMutex } from '../utils/mutex';
 import { ensureDefaultSeedData, APPROVED_ACTIVITIES, DEFAULT_PROJECT_DATA } from '../utils/seedData';
 
-const inMemoryFallbackEntries: any[] = [];
+export const inMemoryFallbackEntries: any[] = [];
 
 export interface WorkEntryListResult {
   entries: DailyWorkEntryDocument[];
@@ -503,6 +503,18 @@ export class WorkEntryService {
       throw err;
     }
 
+    if (mongoose.connection.readyState !== 1) {
+      const fallback = inMemoryFallbackEntries.find(
+        (e) => e._id?.toString() === id || e.id === id
+      );
+      if (fallback) {
+        return { entry: fallback, cumulativeAchievement: 0 };
+      }
+      const err = new Error('Work entry not found.');
+      (err as any).statusCode = 404;
+      throw err;
+    }
+
     const entry = await DailyWorkEntry.findById(id)
       .populate('teamLeadId', 'fullName email')
       .populate('projectId', 'name projectCode')
@@ -558,6 +570,25 @@ export class WorkEntryService {
     if (!mongoose.Types.ObjectId.isValid(id)) {
       const err = new Error('Invalid work entry ID format.');
       (err as any).statusCode = 400;
+      throw err;
+    }
+
+    if (mongoose.connection.readyState !== 1) {
+      const idx = inMemoryFallbackEntries.findIndex(
+        (e) => e._id?.toString() === id || e.id === id
+      );
+      if (idx >= 0) {
+        const existing = inMemoryFallbackEntries[idx];
+        const updated = {
+          ...existing,
+          ...input,
+          updatedAt: new Date(),
+        };
+        inMemoryFallbackEntries[idx] = updated;
+        return { entry: updated, auditLogId: 'audit_mock_' + Date.now(), cumulativeAchievement: 0 };
+      }
+      const err = new Error('Work entry not found.');
+      (err as any).statusCode = 404;
       throw err;
     }
 
@@ -765,7 +796,7 @@ export class WorkEntryService {
         if (input.actualDepthM !== undefined) entry.actualDepthM = input.actualDepthM;
         if (input.actualAchievedQty !== undefined) {
           entry.actualAchievedQty = input.actualAchievedQty;
-          entry.achievedToday = input.actualAchievedQty;
+          entry.achievedToday = input.actualAchievedQty ?? 0;
           entry.actualSubmittedAt = new Date();
         }
         if (input.actualRemarks !== undefined) entry.actualRemarks = input.actualRemarks;
@@ -836,6 +867,23 @@ export class WorkEntryService {
     if (!deletionReason || typeof deletionReason !== 'string' || deletionReason.trim().length < 5) {
       const err = new Error('A valid deletion reason of at least 5 characters is mandatory.');
       (err as any).statusCode = 400;
+      throw err;
+    }
+
+    if (mongoose.connection.readyState !== 1) {
+      const idx = inMemoryFallbackEntries.findIndex(
+        (e) => e._id?.toString() === id || e.id === id
+      );
+      if (idx >= 0) {
+        inMemoryFallbackEntries[idx].isDeleted = true;
+        return {
+          entry: inMemoryFallbackEntries[idx],
+          auditLogId: 'audit_mock_' + Date.now(),
+          cumulativeAchievement: 0,
+        };
+      }
+      const err = new Error('Work entry not found.');
+      (err as any).statusCode = 404;
       throw err;
     }
 

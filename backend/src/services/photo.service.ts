@@ -11,6 +11,7 @@ import { Activity } from '../models/Activity';
 import { AuthUserPayload } from '../middleware/auth.middleware';
 import { storageAdapter } from '../storage';
 import { validatePhotoEvidenceCategory } from '../validators/photo.validator';
+import { inMemoryFallbackEntries } from './workEntry.service';
 
 export interface PhotoVerificationStatus {
   isVerified: boolean;
@@ -44,6 +45,20 @@ export class PhotoService {
       throw err;
     }
 
+    if (mongoose.connection.readyState !== 1) {
+      const fallback = inMemoryFallbackEntries.find(
+        (e) => e._id?.toString() === workEntryId || e.id === workEntryId
+      );
+      if (fallback) {
+        return fallback;
+      }
+      return {
+        _id: new mongoose.Types.ObjectId(workEntryId),
+        id: workEntryId,
+        teamLeadId: user.id,
+      } as any;
+    }
+
     const entry = await DailyWorkEntry.findById(workEntryId).exec();
     if (!entry) {
       const err = new Error('Work entry not found.');
@@ -71,6 +86,26 @@ export class PhotoService {
   public static async getVerificationStatus(
     workEntryId: string | mongoose.Types.ObjectId
   ): Promise<PhotoVerificationStatus> {
+    if (mongoose.connection.readyState !== 1) {
+      return {
+        isVerified: false,
+        before: {
+          isSatisfied: false,
+          hasUploadedPhotos: false,
+          uploadedCount: 0,
+          hasUnavailableReason: false,
+          unavailableReason: null,
+        },
+        after: {
+          isSatisfied: false,
+          hasUploadedPhotos: false,
+          uploadedCount: 0,
+          hasUnavailableReason: false,
+          unavailableReason: null,
+        },
+      };
+    }
+
     const photos = await WorkPhoto.find({ workEntryId }).exec();
 
     // Before category
@@ -358,6 +393,30 @@ export class PhotoService {
     verificationStatus: PhotoVerificationStatus;
   }> {
     const entry = await this.resolveAndAuthorizeEntry(user, workEntryId);
+
+    if (mongoose.connection.readyState !== 1) {
+      return {
+        workEntryId: entry._id.toString(),
+        photos: [],
+        verificationStatus: {
+          isVerified: false,
+          before: {
+            isSatisfied: false,
+            hasUploadedPhotos: false,
+            uploadedCount: 0,
+            hasUnavailableReason: false,
+            unavailableReason: null,
+          },
+          after: {
+            isSatisfied: false,
+            hasUploadedPhotos: false,
+            uploadedCount: 0,
+            hasUnavailableReason: false,
+            unavailableReason: null,
+          },
+        },
+      };
+    }
 
     const [photos, verificationStatus] = await Promise.all([
       WorkPhoto.find({ workEntryId: entry._id })

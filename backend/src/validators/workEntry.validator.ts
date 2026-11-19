@@ -29,6 +29,16 @@ export interface CreateWorkEntryInput {
   plannedQty?: number;
   plannedRemarks?: string;
 
+  // Evening Actual Work Fields
+  actualFromChainageM?: number | null;
+  actualToChainageM?: number | null;
+  actualLengthM?: number | null;
+  actualWidthM?: number | null;
+  actualDepthMm?: number | null;
+  actualDepthM?: number | null;
+  actualAchievedQty?: number | null;
+  actualRemarks?: string;
+
   remarks?: string;
   gpsCoordinates?: {
     latitude: number;
