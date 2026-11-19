@@ -676,11 +676,44 @@ export function AdminDashboardLayout() {
         }
       });
 
-      const dayPlanned = stateFilteredDailyPlannedTargets[date] || { Milling: 0, Tackcoat: 0, DBM: 0, BC: 0 };
-      const millingPlanned = Number((dayPlanned.Milling || 0).toFixed(1));
-      const tackcoatPlanned = Number((dayPlanned.Tackcoat || 0).toFixed(1));
-      const dbmPlanned = Number((dayPlanned.DBM || 0).toFixed(2));
-      const bcPlanned = Number((dayPlanned.BC || 0).toFixed(2));
+      const liveTeamLeadRows = dayRows.filter((r) => r.source === 'team_lead');
+      let millingPlanned = 0;
+      let tackcoatPlanned = 0;
+      let dbmPlanned = 0;
+      let bcPlanned = 0;
+
+      if (liveTeamLeadRows.length > 0) {
+        millingPlanned = Number(
+          liveTeamLeadRows
+            .filter((r) => r.activity === 'Milling')
+            .reduce((sum, r) => sum + (r.plannedToday || 0), 0)
+            .toFixed(1)
+        );
+        tackcoatPlanned = Number(
+          liveTeamLeadRows
+            .filter((r) => r.activity === 'Tackcoat')
+            .reduce((sum, r) => sum + (r.plannedToday || 0), 0)
+            .toFixed(1)
+        );
+        dbmPlanned = Number(
+          liveTeamLeadRows
+            .filter((r) => r.activity === 'DBM')
+            .reduce((sum, r) => sum + (r.plannedToday || 0), 0)
+            .toFixed(2)
+        );
+        bcPlanned = Number(
+          liveTeamLeadRows
+            .filter((r) => r.activity === 'BC')
+            .reduce((sum, r) => sum + (r.plannedToday || 0), 0)
+            .toFixed(2)
+        );
+      } else {
+        const dayPlanned = stateFilteredDailyPlannedTargets[date] || { Milling: 0, Tackcoat: 0, DBM: 0, BC: 0 };
+        millingPlanned = Number((dayPlanned.Milling || 0).toFixed(1));
+        tackcoatPlanned = Number((dayPlanned.Tackcoat || 0).toFixed(1));
+        dbmPlanned = Number((dayPlanned.DBM || 0).toFixed(2));
+        bcPlanned = Number((dayPlanned.BC || 0).toFixed(2));
+      }
 
       const actualDbmMT = Number((dbmAchievedCum * 2.38).toFixed(2));
       const actualDbmCum = Number(dbmAchievedCum.toFixed(2));

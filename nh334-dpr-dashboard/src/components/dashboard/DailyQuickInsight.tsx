@@ -52,6 +52,9 @@ const CumulativeCompletionFooter: React.FC<{
   unit: string;
   decimals?: number;
   barColorClass: string;
+  dailyPlanned?: number | null;
+  dailyAchieved?: number | null;
+  isPlannedToday?: boolean;
 }> = ({
   enabled,
   isAllSelected,
@@ -60,20 +63,43 @@ const CumulativeCompletionFooter: React.FC<{
   completionPct,
   unit,
   decimals = 0,
-  barColorClass
+  barColorClass,
+  dailyPlanned,
+  dailyAchieved = 0,
+  isPlannedToday = true,
 }) => {
   const pctClamped = Math.min(100, Math.max(0, completionPct));
   return (
-    <div className="pt-1.5 border-t border-white/5 space-y-1">
-      <div className="flex items-center justify-between gap-2 text-[11px] font-mono">
-        <span className="text-slate-400 truncate">
-          {isAllSelected ? 'Target:' : 'Cum:'}{' '}
-          <strong className="text-slate-200 font-semibold">
+    <div className="pt-1.5 border-t border-white/5 space-y-1.5">
+      {/* If single date mode, show today's plan & pending balance */}
+      {!isAllSelected && (
+        <div className="flex items-center justify-between gap-1 text-[10px] font-mono pb-1 border-b border-white/5">
+          <span className="text-slate-400">
+            Plan:{' '}
+            <strong className={isPlannedToday && typeof dailyPlanned === 'number' && dailyPlanned > 0 ? 'text-white font-semibold' : 'text-slate-500 font-medium'}>
+              {isPlannedToday && typeof dailyPlanned === 'number' && dailyPlanned > 0
+                ? `${formatFmt(dailyPlanned, decimals)} ${unit}`
+                : 'Not Planned'}
+            </strong>
+          </span>
+          {isPlannedToday && typeof dailyPlanned === 'number' && dailyPlanned > 0 && (
+            <span className="text-amber-400 font-semibold">
+              Pending: {formatFmt(Math.max(0, dailyPlanned - (dailyAchieved || 0)), decimals)} {unit}
+            </span>
+          )}
+        </div>
+      )}
+
+      {/* Project-to-Date Cumulative Progress against BOQ */}
+      <div className="flex items-center justify-between gap-2 text-[10px] font-mono">
+        <span className="text-slate-400 truncate" title="Project-to-Date Cumulative total executed across corridor to this date">
+          {isAllSelected ? 'Total Scope:' : 'Project Cum:'}{' '}
+          <strong className="text-slate-300 font-semibold">
             {enabled ? formatFmt(isAllSelected ? targetQty : cumulativeQty, decimals) : '—'} {unit}
           </strong>
         </span>
-        <span className="px-1.5 py-0.5 rounded bg-emerald-950/50 text-emerald-400 border border-emerald-500/25 text-[10px] font-bold shrink-0">
-          {enabled ? `${completionPct.toFixed(1)}%` : '0.0%'}
+        <span className="px-1.5 py-0.5 rounded bg-white/5 text-slate-300 border border-white/10 text-[9px] font-bold shrink-0">
+          {enabled ? `${completionPct.toFixed(1)}% BOQ` : '0.0%'}
         </span>
       </div>
       <div className="h-1 bg-white/10 rounded-full overflow-hidden w-full">
@@ -327,6 +353,8 @@ export const DailyQuickInsight: React.FC<DailyQuickInsightProps> = ({
     // 1. Milling
     const millingRows = dayRows.filter(r => r.activity === 'Milling');
     const actualMilling = millingRows.reduce((sum, r) => sum + (r.achievedToday || 0), 0);
+    const explicitPlannedMilling = millingRows.reduce((sum, r) => sum + (r.plannedToday || 0), 0);
+    const hasMillingPlan = isAllSelected ? true : (millingRows.length > 0 && explicitPlannedMilling > 0);
     let targetMilling = 0;
     if (isAllSelected) {
       const minTime = parseDmyTime(activeStartDate || dates[0] || '14.10.2026');
@@ -342,10 +370,7 @@ export const DailyQuickInsight: React.FC<DailyQuickInsightProps> = ({
       }
       targetMilling = cumPlanned;
     } else {
-      const explicitPlannedMilling = millingRows.reduce((sum, r) => sum + (r.plannedToday || 0), 0);
-      targetMilling = explicitPlannedMilling > 0
-        ? explicitPlannedMilling
-        : getPhasedMillingTargetForDate(activeDate, baseline?.dailyPhases);
+      targetMilling = explicitPlannedMilling;
     }
     const millingVariance = actualMilling - targetMilling;
     const millingVariancePct = targetMilling > 0 ? (millingVariance / targetMilling) * 100 : 0;
@@ -356,6 +381,8 @@ export const DailyQuickInsight: React.FC<DailyQuickInsightProps> = ({
     // 2. Tackcoat
     const tackRows = dayRows.filter(r => r.activity === 'Tackcoat');
     const actualTack = tackRows.reduce((sum, r) => sum + (r.achievedToday || 0), 0);
+    const explicitPlannedTack = tackRows.reduce((sum, r) => sum + (r.plannedToday || 0), 0);
+    const hasTackPlan = isAllSelected ? true : (tackRows.length > 0 && explicitPlannedTack > 0);
     let targetTack = 0;
     if (isAllSelected) {
       const minTime = parseDmyTime(activeStartDate || dates[0] || '14.10.2026');
@@ -371,10 +398,7 @@ export const DailyQuickInsight: React.FC<DailyQuickInsightProps> = ({
       }
       targetTack = cumPlannedTack;
     } else {
-      const explicitPlannedTack = tackRows.reduce((sum, r) => sum + (r.plannedToday || 0), 0);
-      targetTack = explicitPlannedTack > 0
-        ? explicitPlannedTack
-        : Math.round(targetMilling * 0.85);
+      targetTack = explicitPlannedTack;
     }
     const tackVariance = actualTack - targetTack;
     const tackVariancePct = targetTack > 0 ? (tackVariance / targetTack) * 100 : 0;
@@ -386,6 +410,8 @@ export const DailyQuickInsight: React.FC<DailyQuickInsightProps> = ({
     const dbmRows = dayRows.filter(r => r.activity === 'DBM');
     const actualDbmCum = dbmRows.reduce((sum, r) => sum + (r.achievedToday || 0), 0);
     const actualDbmMT = Number((actualDbmCum * 2.38).toFixed(1));
+    const explicitPlannedDbmCum = dbmRows.reduce((sum, r) => sum + (r.plannedToday || 0), 0);
+    const hasDbmPlan = isAllSelected ? true : (dbmRows.length > 0 && explicitPlannedDbmCum > 0);
     let targetDbmCum = 0;
     let targetDbmMT = 0;
     let phasedTargetMT = 0;
@@ -405,12 +431,9 @@ export const DailyQuickInsight: React.FC<DailyQuickInsightProps> = ({
       targetDbmMT = Number((cumPlannedDbm * 2.38).toFixed(1));
       phasedTargetMT = targetDbmMT;
     } else {
-      const explicitPlannedDbmCum = dbmRows.reduce((sum, r) => sum + (r.plannedToday || 0), 0);
-      phasedTargetMT = getPhasedTargetForDate(activeDate, baseline?.dailyPhases);
-      targetDbmCum = explicitPlannedDbmCum > 0
-        ? explicitPlannedDbmCum
-        : Number((phasedTargetMT / 2.38).toFixed(1));
-      targetDbmMT = phasedTargetMT;
+      targetDbmCum = explicitPlannedDbmCum;
+      targetDbmMT = Number((explicitPlannedDbmCum * 2.38).toFixed(1));
+      phasedTargetMT = targetDbmMT;
     }
     const dbmVariance = actualDbmCum - targetDbmCum;
     const dbmVariancePct = targetDbmCum > 0 ? (dbmVariance / targetDbmCum) * 100 : 0;
@@ -483,6 +506,9 @@ export const DailyQuickInsight: React.FC<DailyQuickInsightProps> = ({
       dbmVariancePct,
       dbmProgressPct,
       cumDbm,
+      hasMillingPlan,
+      hasTackPlan,
+      hasDbmPlan,
       anomaliesCount: dayAnomalies.length,
       anomalyDescriptions,
       phaseLabel
@@ -846,7 +872,13 @@ export const DailyQuickInsight: React.FC<DailyQuickInsightProps> = ({
           </div>
 
           <div className="text-xl sm:text-2xl font-bold font-mono text-white tracking-tight flex items-baseline gap-1.5">
-            <span>{metrics.isMillingSelected ? formatFmt(metrics.actualMilling) : '—'}</span>
+            <span>
+              {metrics.isMillingSelected
+                ? isAllSelected || metrics.hasMillingPlan
+                  ? formatFmt(metrics.actualMilling)
+                  : '—'
+                : '—'}
+            </span>
             <span className="text-xs font-normal text-slate-400">sqm</span>
           </div>
 
@@ -858,6 +890,9 @@ export const DailyQuickInsight: React.FC<DailyQuickInsightProps> = ({
             completionPct={metrics.cumMilling.pct}
             unit="sqm"
             barColorClass="bg-cyan-500"
+            dailyPlanned={metrics.targetMilling}
+            dailyAchieved={metrics.actualMilling}
+            isPlannedToday={metrics.hasMillingPlan}
           />
 
           {SHOW_DAILY_TARGET_PROGRESS && (
@@ -895,7 +930,11 @@ export const DailyQuickInsight: React.FC<DailyQuickInsightProps> = ({
               </span>
             </div>
 
-            {SHOW_DAILY_TARGET_PROGRESS ? (
+            {!isAllSelected && !metrics.hasTackPlan ? (
+              <span className="text-[9px] font-mono text-slate-500 bg-white/5 border border-white/5 px-1.5 py-0.5 rounded">
+                Not Planned
+              </span>
+            ) : SHOW_DAILY_TARGET_PROGRESS ? (
               metrics.isTackSelected ? (
                 metrics.targetTack > 0 && metrics.actualTack > 0 ? (
                   <span
@@ -920,7 +959,13 @@ export const DailyQuickInsight: React.FC<DailyQuickInsightProps> = ({
           </div>
 
           <div className="text-xl sm:text-2xl font-bold font-mono text-white tracking-tight flex items-baseline gap-1.5">
-            <span>{metrics.isTackSelected ? formatFmt(metrics.actualTack) : '—'}</span>
+            <span className={!isAllSelected && !metrics.hasTackPlan ? 'text-slate-500' : ''}>
+              {metrics.isTackSelected
+                ? isAllSelected || metrics.hasTackPlan
+                  ? formatFmt(metrics.actualTack)
+                  : '—'
+                : '—'}
+            </span>
             <span className="text-xs font-normal text-slate-400">sqm</span>
           </div>
 
@@ -932,6 +977,9 @@ export const DailyQuickInsight: React.FC<DailyQuickInsightProps> = ({
             completionPct={metrics.cumTack.pct}
             unit="sqm"
             barColorClass="bg-amber-500"
+            dailyPlanned={metrics.targetTack}
+            dailyAchieved={metrics.actualTack}
+            isPlannedToday={metrics.hasTackPlan}
           />
 
           {SHOW_DAILY_TARGET_PROGRESS && (
@@ -987,9 +1035,15 @@ export const DailyQuickInsight: React.FC<DailyQuickInsightProps> = ({
           </div>
 
           <div className="text-xl sm:text-2xl font-bold font-mono text-white tracking-tight flex items-baseline gap-1.5">
-            <span>{metrics.isDbmSelected ? formatFmt(metrics.actualDbmCum, 2) : '—'}</span>
+            <span className={!isAllSelected && !metrics.hasDbmPlan ? 'text-slate-500' : ''}>
+              {metrics.isDbmSelected
+                ? isAllSelected || metrics.hasDbmPlan
+                  ? formatFmt(metrics.actualDbmCum, 2)
+                  : '—'
+                : '—'}
+            </span>
             <span className="text-xs font-normal text-slate-400">Cum</span>
-            {metrics.isDbmSelected && metrics.actualDbmMT > 0 && (
+            {metrics.isDbmSelected && (isAllSelected || metrics.hasDbmPlan) && metrics.actualDbmMT > 0 && (
               <span className="text-[11px] font-mono text-emerald-400 font-semibold ml-1">
                 ({formatFmt(metrics.actualDbmMT, 1)} MT)
               </span>
@@ -1005,6 +1059,9 @@ export const DailyQuickInsight: React.FC<DailyQuickInsightProps> = ({
             unit="Cum"
             decimals={1}
             barColorClass="bg-emerald-500"
+            dailyPlanned={metrics.targetDbmCum}
+            dailyAchieved={metrics.actualDbmCum}
+            isPlannedToday={metrics.hasDbmPlan}
           />
 
           {SHOW_DAILY_TARGET_PROGRESS && (

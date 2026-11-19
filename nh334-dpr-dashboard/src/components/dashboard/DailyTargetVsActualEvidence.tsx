@@ -134,56 +134,17 @@ export const DailyTargetVsActualEvidence: React.FC<DailyTargetVsActualEvidencePr
     fetchEntriesForDate();
   }, [fetchEntriesForDate]);
 
-  // Target planned quantities for the date
-  const plannedDay = useMemo(() => {
-    const raw =
-      dailyPlannedTargets[dmyDate] ||
-      dailyPlannedTargets[isoDate] || {
-        Milling: 0,
-        Tackcoat: 0,
-        DBM: 0,
-        BC: 0,
-      };
+  // Helper to match activity names flexibly
+  const matchesActivity = (e: any, key: string) => {
+    const actName = String(e.activityName || e.activity || '').toLowerCase();
+    if (key === 'Milling') return actName.includes('mill');
+    if (key === 'Tackcoat') return actName.includes('tack') || actName.includes('tc');
+    if (key === 'DBM') return actName.includes('dbm');
+    if (key === 'BC') return actName.includes('bc') || actName.includes('bituminous concrete');
+    return false;
+  };
 
-    return {
-      Milling: Number(raw.Milling) || 0,
-      Tackcoat: Number(raw.Tackcoat || raw['Tackcoat (DBM)'] || 0),
-      DBM: Number(raw.DBM) || 0,
-      BC: Number(raw.BC) || 0,
-    };
-  }, [dailyPlannedTargets, dmyDate, isoDate]);
-
-  // Aggregated Achieved Quantities by activity
-  const aggregatedActual = useMemo(() => {
-    const totals: Record<string, number> = {
-      Milling: 0,
-      Tackcoat: 0,
-      DBM: 0,
-      BC: 0,
-    };
-
-    entries.forEach((e) => {
-      // Exclude soft-deleted entries
-      if (e.isDeleted) return;
-
-      const actName = String(e.activityName || '').toLowerCase();
-      const qty = Number(e.achievedToday) || 0;
-
-      if (actName.includes('mill')) {
-        totals.Milling += qty;
-      } else if (actName.includes('tack') || actName.includes('tc')) {
-        totals.Tackcoat += qty;
-      } else if (actName.includes('dbm')) {
-        totals.DBM += qty;
-      } else if (actName.includes('bc') || actName.includes('bituminous concrete')) {
-        totals.BC += qty;
-      }
-    });
-
-    return totals;
-  }, [entries]);
-
-  // Activity calculation cards configuration
+  // Activity calculation cards configuration derived dynamically from live date entries
   const activityMetrics = useMemo(() => {
     const activitiesList = [
       {
@@ -194,8 +155,6 @@ export const DailyTargetVsActualEvidence: React.FC<DailyTargetVsActualEvidencePr
         bg: 'bg-cyan-500/10 border-cyan-500/20',
         barColor: 'bg-cyan-500',
         icon: Layers,
-        target: plannedDay.Milling,
-        achieved: aggregatedActual.Milling,
       },
       {
         key: 'Tackcoat',
@@ -205,8 +164,6 @@ export const DailyTargetVsActualEvidence: React.FC<DailyTargetVsActualEvidencePr
         bg: 'bg-amber-500/10 border-amber-500/20',
         barColor: 'bg-amber-500',
         icon: Flame,
-        target: plannedDay.Tackcoat,
-        achieved: aggregatedActual.Tackcoat,
       },
       {
         key: 'DBM',
@@ -216,8 +173,6 @@ export const DailyTargetVsActualEvidence: React.FC<DailyTargetVsActualEvidencePr
         bg: 'bg-indigo-500/10 border-indigo-500/20',
         barColor: 'bg-indigo-500',
         icon: TrendingUp,
-        target: plannedDay.DBM,
-        achieved: aggregatedActual.DBM,
       },
       {
         key: 'BC',
@@ -227,21 +182,64 @@ export const DailyTargetVsActualEvidence: React.FC<DailyTargetVsActualEvidencePr
         bg: 'bg-emerald-500/10 border-emerald-500/20',
         barColor: 'bg-emerald-500',
         icon: ShieldCheck,
-        target: plannedDay.BC,
-        achieved: aggregatedActual.BC,
       },
     ];
 
     return activitiesList.map((act) => {
-      const balance = Math.round((act.target - act.achieved) * 100) / 100;
-      const pct = act.target > 0 ? Math.min(100, Math.round((act.achieved / act.target) * 1000) / 10) : act.achieved > 0 ? 100 : 0;
+      // Find all non-deleted entries for this activity on this date
+      const actEntries = entries.filter((e) => !e.isDeleted && matchesActivity(e, act.key));
+      const hasPlan = actEntries.length > 0;
+
+      if (!hasPlan) {
+        return {
+          ...act,
+          isPlanned: false,
+          target: null as number | null,
+          achieved: null as number | null,
+          balance: null as number | null,
+          pct: null as number | null,
+          statusLabel: 'Not Planned',
+          entries: [],
+        };
+      }
+
+      // Sum of valid saved Team Lead Planned Work quantities for that date and activity
+      const target = actEntries.reduce((sum, e) => {
+        const pQty = typeof e.plannedQty === 'number'
+          ? e.plannedQty
+          : typeof e.calculatedQty === 'number'
+          ? e.calculatedQty
+          : 0;
+        return sum + pQty;
+      }, 0);
+
+      // Sum of corresponding valid Team Lead Actual Work quantities
+      const achieved = actEntries.reduce((sum, e) => {
+        const aQty = Number(e.achievedToday) || Number(e.actualAchievedQty) || 0;
+        return sum + aQty;
+      }, 0);
+
+      const balance = Math.round((target - achieved) * 100) / 100;
+      const pct = target > 0 ? Math.min(100, Math.round((achieved / target) * 1000) / 10) : achieved > 0 ? 100 : 0;
+      const statusLabel =
+        achieved >= target && target > 0
+          ? 'Completed'
+          : achieved > 0
+          ? 'Partially Completed'
+          : 'Planned';
+
       return {
         ...act,
+        isPlanned: true,
+        target,
+        achieved,
         balance,
         pct,
+        statusLabel,
+        entries: actEntries,
       };
     });
-  }, [plannedDay, aggregatedActual]);
+  }, [entries]);
 
   const openComparisonModal = (entry: any, beforePhoto: any, afterPhoto: any) => {
     setComparisonModal({
@@ -314,16 +312,18 @@ export const DailyTargetVsActualEvidence: React.FC<DailyTargetVsActualEvidencePr
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 pt-4">
           {activityMetrics.map((act) => {
             const Icon = act.icon;
-            const hasTarget = act.target > 0;
+            const isPlanned = act.isPlanned;
 
             return (
               <div
                 key={act.key}
-                className={`p-4 rounded-xl border ${act.bg} flex flex-col justify-between space-y-3 shadow-md`}
+                className={`p-4 rounded-xl border flex flex-col justify-between space-y-3 shadow-md transition-all ${
+                  isPlanned ? act.bg : 'bg-white/[0.02] border-white/5 opacity-60'
+                }`}
               >
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <Icon className={`w-4 h-4 ${act.color}`} />
+                    <Icon className={`w-4 h-4 ${isPlanned ? act.color : 'text-slate-500'}`} />
                     <span className="text-xs font-bold text-white uppercase tracking-wider truncate">
                       {act.label}
                     </span>
@@ -338,35 +338,47 @@ export const DailyTargetVsActualEvidence: React.FC<DailyTargetVsActualEvidencePr
                   <div>
                     <span className="text-[10px] text-slate-400 uppercase block font-semibold">Target</span>
                     <span className="text-xs sm:text-sm font-mono font-bold text-white">
-                      {hasTarget ? act.target.toLocaleString() : '—'}
+                      {isPlanned && act.target !== null ? act.target.toLocaleString() : '—'}
                     </span>
                   </div>
                   <div>
                     <span className="text-[10px] text-slate-400 uppercase block font-semibold">Achieved</span>
-                    <span className={`text-xs sm:text-sm font-mono font-bold ${act.achieved > 0 ? 'text-[#00E599]' : 'text-slate-400'}`}>
-                      {act.achieved.toLocaleString()}
+                    <span className={`text-xs sm:text-sm font-mono font-bold ${isPlanned && act.achieved !== null && act.achieved > 0 ? 'text-[#00E599]' : 'text-slate-400'}`}>
+                      {isPlanned && act.achieved !== null ? act.achieved.toLocaleString() : '—'}
                     </span>
                   </div>
                   <div>
                     <span className="text-[10px] text-slate-400 uppercase block font-semibold">Balance</span>
-                    <span className={`text-xs sm:text-sm font-mono font-bold ${act.balance > 0 ? 'text-amber-300' : 'text-slate-400'}`}>
-                      {hasTarget ? act.balance.toLocaleString() : '—'}
+                    <span className={`text-xs sm:text-sm font-mono font-bold ${isPlanned && act.balance !== null && act.balance > 0 ? 'text-amber-300' : 'text-slate-400'}`}>
+                      {isPlanned && act.balance !== null ? act.balance.toLocaleString() : '—'}
                     </span>
                   </div>
                 </div>
 
-                {/* Progress Bar & Achievement % */}
+                {/* Progress Bar & Status Badge */}
                 <div className="space-y-1">
                   <div className="flex items-center justify-between text-[11px] font-mono">
-                    <span className="text-slate-400">Achievement</span>
-                    <span className={`font-bold ${act.pct >= 100 ? 'text-emerald-400' : act.pct > 0 ? 'text-[#00E599]' : 'text-slate-500'}`}>
-                      {hasTarget ? `${act.pct}%` : act.achieved > 0 ? '100% (Unscheduled)' : 'No Target'}
-                    </span>
+                    <span className="text-slate-400">Status</span>
+                    {isPlanned ? (
+                      <span className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                        act.statusLabel === 'Completed'
+                          ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
+                          : act.statusLabel === 'Partially Completed'
+                          ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30'
+                          : 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/30'
+                      }`}>
+                        {act.statusLabel} {act.pct !== null && act.pct > 0 ? `(${act.pct}%)` : ''}
+                      </span>
+                    ) : (
+                      <span className="px-2 py-0.5 rounded text-[10px] font-medium bg-white/5 text-slate-500 border border-white/5">
+                        Not Planned
+                      </span>
+                    )}
                   </div>
                   <div className="h-1.5 bg-white/10 rounded-full overflow-hidden w-full">
                     <div
-                      className={`h-full rounded-full transition-all duration-500 ${act.barColor}`}
-                      style={{ width: `${Math.min(100, act.pct)}%` }}
+                      className={`h-full rounded-full transition-all duration-500 ${isPlanned ? act.barColor : 'bg-transparent'}`}
+                      style={{ width: `${isPlanned && act.pct !== null ? Math.min(100, act.pct) : 0}%` }}
                     />
                   </div>
                 </div>

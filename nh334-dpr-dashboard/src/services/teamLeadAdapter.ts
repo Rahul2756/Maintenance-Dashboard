@@ -104,7 +104,11 @@ export function transformWorkEntryToActualDPRRow(
     activity: normAct,
     rawActivity: entry.activityName,
     unit: entry.unit || (normAct === 'DBM' || normAct === 'BC' ? 'Cum' : 'Sqm'),
-    plannedToday: null,
+    plannedToday: typeof entry.plannedQty === 'number'
+      ? entry.plannedQty
+      : typeof entry.calculatedQty === 'number'
+      ? entry.calculatedQty
+      : null,
     lengthM: entry.lengthM || Math.abs(toM - fromM),
     widthM: entry.widthM ?? 3.5,
     depthM: entry.depthMm ? entry.depthMm / 1000 : null,
