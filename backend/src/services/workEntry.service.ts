@@ -231,6 +231,7 @@ export class WorkEntryService {
           toChainageM: input.toChainageM,
           widthM: input.widthM ?? plannedW,
           depthMm: input.depthMm ?? plannedD,
+          depthM: input.depthM ?? (plannedD ? plannedD / 1000 : null),
           achievedToday: isMorningPlan ? 0 : (input.achievedToday ?? input.actualAchievedQty ?? 0),
           entryStage,
           status,
@@ -239,6 +240,7 @@ export class WorkEntryService {
           plannedLengthM: plannedLen,
           plannedWidthM: plannedW,
           plannedDepthMm: plannedD,
+          plannedDepthM: input.plannedDepthM ?? (plannedD ? plannedD / 1000 : null),
           plannedQty: plannedQ,
           plannedRemarks: plannedRem,
           plannedSubmittedAt: new Date(),
@@ -247,6 +249,7 @@ export class WorkEntryService {
           actualLengthM: isMorningPlan ? null : (input.actualLengthM ?? ((input.fromChainageM && input.toChainageM) ? input.toChainageM - input.fromChainageM : null)),
           actualWidthM: isMorningPlan ? null : (input.actualWidthM ?? input.widthM ?? null),
           actualDepthMm: isMorningPlan ? null : (input.actualDepthMm ?? input.depthMm ?? null),
+          actualDepthM: isMorningPlan ? null : (input.actualDepthM ?? (input.actualDepthMm ? input.actualDepthMm / 1000 : null)),
           actualAchievedQty: isMorningPlan ? 0 : (input.actualAchievedQty ?? input.achievedToday ?? 0),
           actualRemarks: isMorningPlan ? '' : (input.actualRemarks || input.remarks || ''),
           actualSubmittedAt: isMorningPlan ? null : new Date(),
@@ -667,6 +670,7 @@ export class WorkEntryService {
         if (input.plannedLengthM !== undefined) entry.plannedLengthM = input.plannedLengthM;
         if (input.plannedWidthM !== undefined) entry.plannedWidthM = input.plannedWidthM;
         if (input.plannedDepthMm !== undefined) entry.plannedDepthMm = input.plannedDepthMm;
+        if (input.plannedDepthM !== undefined) entry.plannedDepthM = input.plannedDepthM;
         if (input.plannedQty !== undefined) entry.plannedQty = input.plannedQty;
         if (input.plannedRemarks !== undefined) entry.plannedRemarks = input.plannedRemarks;
 
@@ -676,6 +680,7 @@ export class WorkEntryService {
         if (input.actualLengthM !== undefined) entry.actualLengthM = input.actualLengthM;
         if (input.actualWidthM !== undefined) entry.actualWidthM = input.actualWidthM;
         if (input.actualDepthMm !== undefined) entry.actualDepthMm = input.actualDepthMm;
+        if (input.actualDepthM !== undefined) entry.actualDepthM = input.actualDepthM;
         if (input.actualAchievedQty !== undefined) {
           entry.actualAchievedQty = input.actualAchievedQty;
           entry.achievedToday = input.actualAchievedQty;

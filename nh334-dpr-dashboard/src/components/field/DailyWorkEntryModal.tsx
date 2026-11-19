@@ -46,8 +46,11 @@ export interface WorkEntryDraft {
   plannedFromChainageM?: number | '';
   plannedToChainageM?: number | '';
   plannedLengthM?: number | '';
+  isLengthConfirmed?: boolean;
+  confirmedLengthM?: number | null;
   plannedWidthM?: number | '';
   plannedDepthMm?: number | '';
+  plannedDepthM?: number | '';
   plannedQty?: number | '';
   plannedRemarks?: string;
 
@@ -57,6 +60,7 @@ export interface WorkEntryDraft {
   actualLengthM?: number | '';
   actualWidthM?: number | '';
   actualDepthMm?: number | '';
+  actualDepthM?: number | '';
   actualAchievedQty?: number | '';
   actualRemarks?: string;
 
@@ -105,8 +109,11 @@ const createEmptyDraft = (date: string = '', defaultActivityId: string = ''): Wo
   remarks: '',
   entryStage: 'BEFORE',
   status: 'PLANNED',
+  isLengthConfirmed: false,
+  confirmedLengthM: null,
   plannedWidthM: 3.5,
   plannedDepthMm: '',
+  plannedDepthM: '',
   plannedQty: '',
   plannedRemarks: '',
   actualFromChainageM: '',
@@ -114,6 +121,7 @@ const createEmptyDraft = (date: string = '', defaultActivityId: string = ''): Wo
   actualLengthM: '',
   actualWidthM: 3.5,
   actualDepthMm: '',
+  actualDepthM: '',
   actualAchievedQty: '',
   actualRemarks: '',
   saveStatus: 'idle',
@@ -254,8 +262,11 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
             plannedFromChainageM: entryToEdit.plannedFromChainageM ?? entryToEdit.fromChainageM,
             plannedToChainageM: entryToEdit.plannedToChainageM ?? entryToEdit.toChainageM,
             plannedLengthM: entryToEdit.plannedLengthM ?? entryToEdit.lengthM,
+            isLengthConfirmed: !!(entryToEdit.fromChainageM && entryToEdit.toChainageM),
+            confirmedLengthM: (entryToEdit.fromChainageM && entryToEdit.toChainageM) ? Math.abs(entryToEdit.toChainageM - entryToEdit.fromChainageM) : null,
             plannedWidthM: entryToEdit.plannedWidthM ?? entryToEdit.widthM ?? 3.5,
             plannedDepthMm: entryToEdit.plannedDepthMm ?? entryToEdit.depthMm ?? '',
+            plannedDepthM: entryToEdit.plannedDepthM ?? (entryToEdit.plannedDepthMm ? (entryToEdit.plannedDepthMm > 1 ? entryToEdit.plannedDepthMm / 1000 : entryToEdit.plannedDepthMm) : (entryToEdit.depthMm ? (entryToEdit.depthMm > 1 ? entryToEdit.depthMm / 1000 : entryToEdit.depthMm) : '')),
             plannedQty: entryToEdit.plannedQty ?? entryToEdit.calculatedQty ?? '',
             plannedRemarks: entryToEdit.plannedRemarks || entryToEdit.remarks || '',
             actualFromChainageM: entryToEdit.actualFromChainageM ?? entryToEdit.fromChainageM,
@@ -263,6 +274,7 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
             actualLengthM: entryToEdit.actualLengthM ?? entryToEdit.lengthM,
             actualWidthM: entryToEdit.actualWidthM ?? entryToEdit.widthM ?? 3.5,
             actualDepthMm: entryToEdit.actualDepthMm ?? entryToEdit.depthMm ?? '',
+            actualDepthM: entryToEdit.actualDepthM ?? (entryToEdit.actualDepthMm ? (entryToEdit.actualDepthMm > 1 ? entryToEdit.actualDepthMm / 1000 : entryToEdit.actualDepthMm) : ''),
             actualAchievedQty: entryToEdit.actualAchievedQty ?? (entryToEdit.achievedToday > 0 ? entryToEdit.achievedToday : ''),
             actualRemarks: entryToEdit.actualRemarks || '',
             pendingQty: entryToEdit.pendingQty,
@@ -302,11 +314,47 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
     setEntries((prev) =>
       prev.map((draft) => {
         if (draft.localId !== localId) return draft;
-        return {
+        const updated: any = {
           ...draft,
           [field]: value,
           errorMessage: field === 'errorMessage' ? value : undefined,
         };
+
+        // If chainage values change after confirmation, invalidate the previous confirmation and ask again
+        if (field === 'fromChainageM' || field === 'toChainageM') {
+          updated.isLengthConfirmed = false;
+          updated.confirmedLengthM = null;
+        }
+
+        // Synchronize Planned Depth (m <-> mm)
+        if (field === 'plannedDepthM') {
+          if (value === '' || value === null || value === undefined) {
+            updated.plannedDepthM = '';
+            updated.plannedDepthMm = '';
+            updated.depthMm = '';
+          } else {
+            const num = Number(value);
+            updated.plannedDepthM = num;
+            const mm = num <= 1 ? Math.round(num * 1000) : Math.round(num);
+            updated.plannedDepthMm = mm;
+            updated.depthMm = mm;
+          }
+        }
+
+        // Synchronize Actual Depth (m <-> mm)
+        if (field === 'actualDepthM') {
+          if (value === '' || value === null || value === undefined) {
+            updated.actualDepthM = '';
+            updated.actualDepthMm = '';
+          } else {
+            const num = Number(value);
+            updated.actualDepthM = num;
+            const mm = num <= 1 ? Math.round(num * 1000) : Math.round(num);
+            updated.actualDepthMm = mm;
+          }
+        }
+
+        return updated;
       })
     );
   };
@@ -476,6 +524,12 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
         setGlobalFormError(`Entry ${i + 1}: Chainage values must lie within project corridor (130560m - 206220m).`);
         return;
       }
+
+      // Mandatory length confirmation check
+      if (!draft.isLengthConfirmed) {
+        setGlobalFormError(`Entry ${i + 1}: Please confirm the calculated planned work length (${Math.max(0, toM - fromM).toLocaleString()} m) before saving.`);
+        return;
+      }
     }
 
     // 2. Intra-session overlap check
@@ -499,6 +553,9 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
         const lenM = toM - fromM;
         const widthM = draft.plannedWidthM !== undefined && draft.plannedWidthM !== '' ? Number(draft.plannedWidthM) : (draft.widthM !== '' ? Number(draft.widthM) : 3.5);
         const depthMm = draft.plannedDepthMm !== undefined && draft.plannedDepthMm !== '' ? Number(draft.plannedDepthMm) : (draft.depthMm !== '' ? Number(draft.depthMm) : (act?.requiresDepth ? 50 : null));
+        const plannedDepthM = draft.plannedDepthM !== undefined && draft.plannedDepthM !== ''
+          ? Number(draft.plannedDepthM)
+          : (depthMm ? (depthMm > 1 ? depthMm / 1000 : depthMm) : null);
 
         // Auto-compute plannedQty if empty
         let plannedQty = draft.plannedQty !== undefined && draft.plannedQty !== '' ? Number(draft.plannedQty) : 0;
@@ -508,7 +565,8 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
           } else if (act?.name.toLowerCase() === 'milling' || act?.name.toLowerCase() === 'tack coat' || act?.name.toLowerCase() === 'tackcoat') {
             plannedQty = Math.round(lenM * widthM * 100) / 100;
           } else if (act?.unit === 'Cum' || act?.name.toLowerCase() === 'dbm' || act?.name.toLowerCase() === 'bc') {
-            plannedQty = Math.round(lenM * widthM * ((depthMm || 50) / 1000) * 1000) / 1000;
+            const dM = plannedDepthM || (depthMm ? depthMm / 1000 : 0.050);
+            plannedQty = Math.round(lenM * widthM * dM * 1000) / 1000;
           } else {
             plannedQty = Math.round(lenM * widthM * 100) / 100;
           }
@@ -524,11 +582,13 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
           toChainageM: toM,
           widthM,
           depthMm,
+          depthM: plannedDepthM,
           plannedFromChainageM: fromM,
           plannedToChainageM: toM,
           plannedLengthM: lenM,
           plannedWidthM: widthM,
           plannedDepthMm: depthMm,
+          plannedDepthM,
           plannedQty,
           plannedRemarks: draft.remarks.trim(),
           entryStage: 'BEFORE',
@@ -626,6 +686,13 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
 
     setGlobalFormError(null);
 
+    // Verify mandatory chainage length confirmation before proceeding
+    const unconfirmed = entries.find((draft) => !draft.isLengthConfirmed);
+    if (unconfirmed) {
+      setGlobalFormError('Please confirm the calculated planned work length before proceeding to evening actual work.');
+      return;
+    }
+
     // Save morning plan first if any entry is not yet saved
     const hasUnsaved = entries.some((e) => !e.savedEntryId);
     if (hasUnsaved) {
@@ -678,10 +745,10 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
 
       const actualDepth = draft.actualDepthMm !== undefined && draft.actualDepthMm !== ''
         ? Number(draft.actualDepthMm)
-        : (draft.depthMm !== '' ? Number(draft.depthMm) : null);
+        : (draft.actualDepthM !== undefined && draft.actualDepthM !== '' ? Math.round(Number(draft.actualDepthM) * 1000) : (draft.depthMm !== '' ? Number(draft.depthMm) : null));
 
       if (requiresDepth && (!actualDepth || actualDepth <= 0)) {
-        setGlobalFormError(`Entry ${i + 1}: Actual Depth (mm) is mandatory for ${act?.name}.`);
+        setGlobalFormError(`Entry ${i + 1}: Actual Depth (m) is mandatory for ${act?.name}.`);
         return;
       }
     }
@@ -717,7 +784,10 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
           : (draft.widthM !== '' ? Number(draft.widthM) : 3.5);
         const actualDepth = draft.actualDepthMm !== undefined && draft.actualDepthMm !== ''
           ? Number(draft.actualDepthMm)
-          : (draft.depthMm !== '' ? Number(draft.depthMm) : null);
+          : (draft.actualDepthM !== undefined && draft.actualDepthM !== '' ? Math.round(Number(draft.actualDepthM) * 1000) : (draft.depthMm !== '' ? Number(draft.depthMm) : null));
+        const actualDepthM = draft.actualDepthM !== undefined && draft.actualDepthM !== ''
+          ? Number(draft.actualDepthM)
+          : (actualDepth ? (actualDepth > 1 ? actualDepth / 1000 : actualDepth) : null);
         const actualQty = Number(draft.actualAchievedQty !== undefined && draft.actualAchievedQty !== ''
           ? draft.actualAchievedQty
           : draft.achievedToday);
@@ -731,13 +801,18 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
           actualLengthM: Math.max(0, actualTo - actualFrom),
           actualWidthM: actualWidth,
           actualDepthMm: actualDepth,
+          actualDepthM,
+          depthM: actualDepthM,
           actualRemarks: (draft.actualRemarks || draft.remarks || '').trim(),
           remarks: (draft.remarks || '').trim(),
           editReason: editReason.trim() || 'Evening actual execution recording for morning plan',
         };
 
         if (requiresWidth) payload.widthM = actualWidth;
-        if (requiresDepth && actualDepth !== null) payload.depthMm = actualDepth;
+        if (requiresDepth && actualDepth !== null) {
+          payload.depthMm = actualDepth;
+          payload.depthM = actualDepthM;
+        }
 
         try {
           const res = await apiFetch(`/api/work-entries/${draft.savedEntryId}`, {
@@ -1004,14 +1079,14 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
                         </div>
                       </div>
 
-                      {/* Row 3: Chainage Boundaries & Calculated Length */}
+                      {/* Row 3: Chainage Boundaries & Mandatory Length Confirmation */}
                       <div className="p-3.5 rounded-xl bg-white/5 border border-white/10 space-y-3">
                         <div className="flex items-center justify-between text-xs">
                           <span className="font-semibold text-slate-300 flex items-center gap-1.5">
                             <Ruler className="w-4 h-4 text-[#00E599]" /> Chainage Boundaries (Meters)
                           </span>
                           <span className="text-slate-400">
-                            Calculated Length: <strong className="text-white font-mono">{calcLength} m</strong>
+                            Calculated Length: <strong className="text-white font-mono">{calcLength > 0 ? `${calcLength.toLocaleString()} m` : '0 m'}</strong>
                           </span>
                         </div>
 
@@ -1027,6 +1102,7 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
                             </label>
                             <input
                               type="number"
+                              id={`fromChainage-${draft.localId}`}
                               value={draft.fromChainageM}
                               onChange={(e) =>
                                 updateDraftField(
@@ -1035,7 +1111,7 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
                                   e.target.value === '' ? '' : Number(e.target.value)
                                 )
                               }
-                              placeholder="e.g. 131000"
+                              placeholder="e.g. 161000"
                               min={130560}
                               max={206220}
                               required
@@ -1054,6 +1130,7 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
                             </label>
                             <input
                               type="number"
+                              id={`toChainage-${draft.localId}`}
                               value={draft.toChainageM}
                               onChange={(e) =>
                                 updateDraftField(
@@ -1062,7 +1139,7 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
                                   e.target.value === '' ? '' : Number(e.target.value)
                                 )
                               }
-                              placeholder="e.g. 131500"
+                              placeholder="e.g. 162000"
                               min={130560}
                               max={206220}
                               required
@@ -1071,13 +1148,102 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
                           </div>
                         </div>
 
-                        {calcLength > 0 && (
-                          <div className="text-[11px] font-mono text-emerald-400 flex items-center gap-1.5 pt-1">
-                            <Check className="w-3.5 h-3.5" />
+                        {/* Reverse / Invalid Chainage Alert */}
+                        {draft.fromChainageM !== '' && draft.toChainageM !== '' && Number(draft.toChainageM) <= Number(draft.fromChainageM) && (
+                          <div className="p-3 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-300 text-xs flex items-center gap-2">
+                            <AlertTriangle className="w-4 h-4 text-rose-400 shrink-0" />
                             <span>
-                              Continuous stretch: KM {formatChainagePlus(Number(draft.fromChainageM) / 1000)} to KM{' '}
-                              {formatChainagePlus(Number(draft.toChainageM) / 1000)} ({calcLength} metres)
+                              <strong>Invalid Chainage Extents:</strong> To Chainage ({draft.toChainageM}m) must be strictly greater than From Chainage ({draft.fromChainageM}m).
                             </span>
+                          </div>
+                        )}
+
+                        {/* Mandatory Chainage Length Confirmation Dialog */}
+                        {calcLength > 0 && !draft.isLengthConfirmed && (
+                          <div className="p-4 rounded-xl bg-gradient-to-br from-amber-500/15 to-amber-600/5 border-2 border-amber-500/40 space-y-3.5 shadow-lg animate-fade-in">
+                            <div className="flex items-center justify-between">
+                              <div className="flex items-center gap-2 text-amber-300 font-bold text-sm">
+                                <AlertTriangle className="w-4 h-4 text-amber-400" />
+                                <span>Confirm Planned Work Length</span>
+                              </div>
+                              <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-amber-500/20 text-amber-300 border border-amber-500/30 uppercase tracking-wide">
+                                Confirmation Required
+                              </span>
+                            </div>
+
+                            <div className="bg-black/50 rounded-lg p-3 border border-white/10 space-y-1.5 font-mono">
+                              <div className="flex items-baseline justify-between">
+                                <span className="text-xs text-slate-400 font-sans">Calculated Length:</span>
+                                <span className="text-base sm:text-lg font-extrabold text-white">
+                                  {calcLength.toLocaleString()} m
+                                </span>
+                              </div>
+                              <div className="flex items-center justify-between text-xs">
+                                <span className="text-slate-400 font-sans">Corridor Extents:</span>
+                                <span className="text-cyan-300 font-bold">
+                                  From Ch. {formatChainagePlus(Number(draft.fromChainageM) / 1000)} → To Ch. {formatChainagePlus(Number(draft.toChainageM) / 1000)}
+                                </span>
+                              </div>
+                            </div>
+
+                            <p className="text-xs text-slate-200 font-medium">
+                              Is this the correct planned work length?
+                            </p>
+
+                            <div className="flex items-center gap-2.5 pt-0.5">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  updateDraftField(draft.localId, 'isLengthConfirmed', true);
+                                  updateDraftField(draft.localId, 'confirmedLengthM', calcLength);
+                                }}
+                                className="flex-1 py-2 px-3 rounded-xl bg-gradient-to-r from-[#00E599] to-emerald-500 hover:from-[#00c985] hover:to-emerald-600 text-black font-bold text-xs flex items-center justify-center gap-1.5 shadow-md cursor-pointer transition-all"
+                              >
+                                <Check className="w-4 h-4" />
+                                <span>Confirm Length</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const toEl = document.getElementById(`toChainage-${draft.localId}`);
+                                  if (toEl) {
+                                    toEl.focus();
+                                    (toEl as HTMLInputElement).select();
+                                  }
+                                }}
+                                className="py-2 px-3 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-slate-200 hover:text-white font-semibold text-xs flex items-center gap-1.5 cursor-pointer transition-all"
+                              >
+                                <Edit3 className="w-3.5 h-3.5 text-slate-400" />
+                                <span>Edit Chainage</span>
+                              </button>
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Confirmed State Banner */}
+                        {calcLength > 0 && draft.isLengthConfirmed && (
+                          <div className="p-3 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-between gap-3 text-xs animate-fade-in">
+                            <div className="flex items-center gap-2 text-emerald-400 font-mono">
+                              <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-400" />
+                              <span>
+                                <strong className="text-white">Confirmed Length:</strong> {calcLength.toLocaleString()} m (From Ch. {formatChainagePlus(Number(draft.fromChainageM) / 1000)} → To Ch. {formatChainagePlus(Number(draft.toChainageM) / 1000)})
+                              </span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                updateDraftField(draft.localId, 'isLengthConfirmed', false);
+                                const toEl = document.getElementById(`toChainage-${draft.localId}`);
+                                if (toEl) {
+                                  toEl.focus();
+                                  (toEl as HTMLInputElement).select();
+                                }
+                              }}
+                              className="text-[11px] font-sans font-medium text-slate-400 hover:text-white underline cursor-pointer shrink-0"
+                            >
+                              Edit Chainage
+                            </button>
                           </div>
                         )}
                       </div>
@@ -1115,24 +1281,51 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
 
                             <div>
                               <label className="block text-[11px] text-slate-300 mb-1">
-                                Planned Depth (mm) {selectedActivity.requiresDepth ? '*' : '(Optional)'}
+                                Planned Depth (m) {selectedActivity.requiresDepth ? '*' : '(Optional)'}
                               </label>
                               <input
                                 type="number"
-                                step="1"
-                                value={draft.plannedDepthMm !== undefined ? draft.plannedDepthMm : draft.depthMm}
+                                step="0.001"
+                                min={0.010}
+                                max={0.200}
+                                value={draft.plannedDepthM !== undefined && draft.plannedDepthM !== '' ? draft.plannedDepthM : (draft.plannedDepthMm ? (draft.plannedDepthMm > 1 ? draft.plannedDepthMm / 1000 : draft.plannedDepthMm) : '')}
                                 onChange={(e) => {
                                   const val = e.target.value === '' ? '' : Number(e.target.value);
-                                  updateDraftField(draft.localId, 'plannedDepthMm', val);
-                                  updateDraftField(draft.localId, 'depthMm', val);
+                                  updateDraftField(draft.localId, 'plannedDepthM', val);
                                 }}
                                 placeholder={
                                   selectedActivity?.allowedDepthsMm?.length
-                                    ? selectedActivity.allowedDepthsMm.join('/')
-                                    : 'N/A'
+                                    ? selectedActivity.allowedDepthsMm.map((mm: number) => (mm / 1000).toFixed(3)).join(' / ')
+                                    : '0.050'
                                 }
                                 className="w-full px-3 py-2 bg-[#141C2B] border border-white/15 rounded-xl text-sm font-mono text-white focus:outline-none focus:border-[#00E599]"
                               />
+
+                              {/* Approved Depth Pills in Metres */}
+                              {selectedActivity.requiresDepth && selectedActivity?.allowedDepthsMm?.length > 0 && (
+                                <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                                  <span className="text-[10px] text-slate-400 font-mono">Approved:</span>
+                                  {selectedActivity.allowedDepthsMm.map((mm: number) => {
+                                    const mVal = mm / 1000;
+                                    const currentD = Number(draft.plannedDepthM || (draft.plannedDepthMm ? (draft.plannedDepthMm > 1 ? draft.plannedDepthMm / 1000 : draft.plannedDepthMm) : 0));
+                                    const isSelected = Math.abs(currentD - mVal) < 0.0001;
+                                    return (
+                                      <button
+                                        key={mm}
+                                        type="button"
+                                        onClick={() => updateDraftField(draft.localId, 'plannedDepthM', mVal)}
+                                        className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold transition-all cursor-pointer ${
+                                          isSelected
+                                            ? 'bg-[#00E599] text-black border border-[#00E599]'
+                                            : 'bg-white/5 hover:bg-white/10 text-slate-300 border border-white/10'
+                                        }`}
+                                      >
+                                        {mVal.toFixed(3)} m
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              )}
                             </div>
 
                             <div>
@@ -1154,8 +1347,13 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
                                   calcLength > 0
                                     ? String(
                                         selectedActivity.unit === 'Cum'
-                                          ? Math.round(calcLength * (Number(draft.plannedWidthM || draft.widthM || 3.5)) * ((Number(draft.plannedDepthMm || draft.depthMm || 50)) / 1000) * 1000) / 1000
-                                          : Math.round(calcLength * (Number(draft.plannedWidthM || draft.widthM || 3.5)) * 100) / 100
+                                          ? Math.round(
+                                              calcLength *
+                                                Number(draft.plannedWidthM || draft.widthM || 3.5) *
+                                                (Number(draft.plannedDepthM || (draft.plannedDepthMm ? (draft.plannedDepthMm > 1 ? draft.plannedDepthMm / 1000 : draft.plannedDepthMm) : 0.050))) *
+                                                1000
+                                            ) / 1000
+                                          : Math.round(calcLength * Number(draft.plannedWidthM || draft.widthM || 3.5) * 100) / 100
                                       )
                                     : 'Auto-calculated'
                                 }
@@ -1348,7 +1546,7 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
                         <div>
                           <span className="text-[10px] uppercase text-slate-400 block font-sans font-semibold">Planned Dimensions:</span>
                           <span className="text-slate-200">
-                            W: {draft.plannedWidthM || draft.widthM || 3.5}m | D: {draft.plannedDepthMm || draft.depthMm || 'N/A'}mm
+                            W: {draft.plannedWidthM || draft.widthM || 3.5}m | D: {draft.plannedDepthM ? `${Number(draft.plannedDepthM).toFixed(3)}m` : (draft.plannedDepthMm ? `${(draft.plannedDepthMm > 1 ? Number(draft.plannedDepthMm) / 1000 : Number(draft.plannedDepthMm)).toFixed(3)}m` : 'N/A')}
                           </span>
                         </div>
                         <div>
@@ -1476,29 +1674,56 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
                           />
                         </div>
 
-                        {/* Actual Depth */}
+                        {/* Actual Depth (m) */}
                         <div>
                           <label className="block text-xs font-semibold text-slate-300 uppercase tracking-wider mb-1.5">
-                            Actual Depth (mm) {requiresDepth ? '*' : '(Optional)'}
+                            Actual Depth (m) {requiresDepth ? '*' : '(Optional)'}
                           </label>
                           <input
                             type="number"
-                            step="1"
-                            value={draft.actualDepthMm !== undefined && draft.actualDepthMm !== '' ? draft.actualDepthMm : draft.depthMm}
+                            step="0.001"
+                            min={0.010}
+                            max={0.200}
+                            value={draft.actualDepthM !== undefined && draft.actualDepthM !== '' ? draft.actualDepthM : (draft.actualDepthMm ? (draft.actualDepthMm > 1 ? draft.actualDepthMm / 1000 : draft.actualDepthMm) : '')}
                             onChange={(e) => {
                               const val = e.target.value === '' ? '' : Number(e.target.value);
-                              updateDraftField(draft.localId, 'actualDepthMm', val);
-                              updateDraftField(draft.localId, 'depthMm', val);
+                              updateDraftField(draft.localId, 'actualDepthM', val);
                             }}
                             disabled={!requiresDepth}
                             placeholder={
                               selectedActivity?.allowedDepthsMm?.length
-                                ? `${selectedActivity.allowedDepthsMm.join('/')} mm`
-                                : 'N/A'
+                                ? selectedActivity.allowedDepthsMm.map((mm: number) => (mm / 1000).toFixed(3)).join(' / ')
+                                : '0.050'
                             }
                             required={requiresDepth}
                             className="w-full px-3 py-2 bg-[#141C2B] border border-white/15 rounded-xl text-sm font-mono text-white focus:outline-none focus:border-[#00E599] disabled:opacity-40"
                           />
+
+                          {/* Quick Select Depth Pills in Metres for Evening Stage */}
+                          {requiresDepth && selectedActivity?.allowedDepthsMm?.length > 0 && (
+                            <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                              <span className="text-[10px] text-slate-400 font-mono">Approved:</span>
+                              {selectedActivity.allowedDepthsMm.map((mm: number) => {
+                                const mVal = mm / 1000;
+                                const currentD = Number(draft.actualDepthM || (draft.actualDepthMm ? (draft.actualDepthMm > 1 ? draft.actualDepthMm / 1000 : draft.actualDepthMm) : 0));
+                                const isSelected = Math.abs(currentD - mVal) < 0.0001;
+                                return (
+                                  <button
+                                    key={mm}
+                                    type="button"
+                                    onClick={() => updateDraftField(draft.localId, 'actualDepthM', mVal)}
+                                    className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold transition-all cursor-pointer ${
+                                      isSelected
+                                        ? 'bg-[#00E599] text-black border border-[#00E599]'
+                                        : 'bg-white/5 hover:bg-white/10 text-slate-300 border border-white/10'
+                                    }`}
+                                  >
+                                    {mVal.toFixed(3)} m
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
                         </div>
 
                         {/* Actual Achieved Quantity */}

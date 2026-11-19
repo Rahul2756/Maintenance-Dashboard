@@ -451,7 +451,7 @@ export const TeamLeadPortal: React.FC = () => {
                                     Ch. {entry.plannedFromChainageText || (entry.fromChainageM / 1000).toFixed(3)} → {entry.plannedToChainageText || (entry.toChainageM / 1000).toFixed(3)} ({entry.plannedLengthM || entry.lengthM}m)
                                   </span>
                                   <span className="text-[11px] text-slate-400 block font-mono">
-                                    Width: {entry.plannedWidthM ?? entry.widthM ?? '3.5'}m | Depth: {entry.plannedDepthMm ?? entry.depthMm ?? 'N/A'}mm | Plan: <strong className="text-white">{entry.plannedQty || entry.calculatedQty || 'N/A'} {entry.unit}</strong>
+                                    Width: {entry.plannedWidthM ?? entry.widthM ?? '3.5'}m | Depth: {entry.plannedDepthM ? `${Number(entry.plannedDepthM).toFixed(3)}m` : (entry.plannedDepthMm ? `${(Number(entry.plannedDepthMm) > 1 ? Number(entry.plannedDepthMm) / 1000 : Number(entry.plannedDepthMm)).toFixed(3)}m` : (entry.depthMm ? `${(Number(entry.depthMm) > 1 ? Number(entry.depthMm) / 1000 : Number(entry.depthMm)).toFixed(3)}m` : 'N/A'))} | Plan: <strong className="text-white">{entry.plannedQty || entry.calculatedQty || 'N/A'} {entry.unit}</strong>
                                   </span>
                                   {entry.plannedRemarks && (
                                     <span className="italic text-[11px] text-slate-400 block">

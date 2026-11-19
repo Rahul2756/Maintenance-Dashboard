@@ -323,7 +323,9 @@ export const FieldWorkEntriesModule: React.FC<FieldWorkEntriesModuleProps> = ({
                           </div>
                           <div>
                             <span className="text-slate-400 block text-[10px] uppercase">Depth</span>
-                            <span className="text-white font-mono font-bold">{entry.depthMm ? `${entry.depthMm} mm` : 'N/A'}</span>
+                            <span className="text-white font-mono font-bold">
+                              {entry.depthM ? `${Number(entry.depthM).toFixed(3)} m` : (entry.depthMm ? `${(Number(entry.depthMm) > 1 ? Number(entry.depthMm) / 1000 : Number(entry.depthMm)).toFixed(3)} m` : 'N/A')}
+                            </span>
                           </div>
                           <div>
                             <span className="text-slate-400 block text-[10px] uppercase">Calculated Qty</span>

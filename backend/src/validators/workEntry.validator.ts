@@ -14,6 +14,7 @@ export interface CreateWorkEntryInput {
   toChainageM: number;
   widthM?: number | null;
   depthMm?: number | null;
+  depthM?: number | null;
   achievedToday?: number;
   entryStage?: 'BEFORE' | 'COMPLETED';
   status?: 'PLANNED' | 'PARTIALLY_COMPLETED' | 'COMPLETED' | 'PENDING';
@@ -24,6 +25,7 @@ export interface CreateWorkEntryInput {
   plannedLengthM?: number;
   plannedWidthM?: number | null;
   plannedDepthMm?: number | null;
+  plannedDepthM?: number | null;
   plannedQty?: number;
   plannedRemarks?: string;
 
@@ -43,6 +45,7 @@ export interface UpdateWorkEntryInput {
   toChainageM?: number;
   widthM?: number | null;
   depthMm?: number | null;
+  depthM?: number | null;
   achievedToday?: number;
   entryStage?: 'BEFORE' | 'COMPLETED';
   status?: 'PLANNED' | 'PARTIALLY_COMPLETED' | 'COMPLETED' | 'PENDING';
@@ -53,6 +56,7 @@ export interface UpdateWorkEntryInput {
   plannedLengthM?: number;
   plannedWidthM?: number | null;
   plannedDepthMm?: number | null;
+  plannedDepthM?: number | null;
   plannedQty?: number;
   plannedRemarks?: string;
 
@@ -62,6 +66,7 @@ export interface UpdateWorkEntryInput {
   actualLengthM?: number | null;
   actualWidthM?: number | null;
   actualDepthMm?: number | null;
+  actualDepthM?: number | null;
   actualAchievedQty?: number | null;
   actualRemarks?: string;
 
@@ -191,15 +196,24 @@ export function validateCreateWorkEntryInput(body: any): ValidationResult<Create
     widthM = Math.round(w * 100) / 100;
   }
 
-  // 9. Depth
+  // 9. Depth (supports both metres e.g. 0.050 and millimetres e.g. 50)
   let depthMm: number | null = null;
-  const rawDepth = body.depthMm !== undefined && body.depthMm !== null && body.depthMm !== '' ? body.depthMm : body.plannedDepthMm;
+  let plannedDepthM: number | null = null;
+  const rawDepth = body.plannedDepthM ?? body.depthM ?? body.plannedDepthMm ?? body.depthMm;
   if (rawDepth !== undefined && rawDepth !== null && rawDepth !== '') {
     const d = Number(rawDepth);
     if (isNaN(d) || d <= 0) {
-      return { isValid: false, error: 'depthMm must be a positive number greater than zero.' };
+      return { isValid: false, error: 'Depth must be a positive number greater than zero.' };
     }
-    depthMm = Math.round(d);
+    if (d <= 1) {
+      // Provided in metres (e.g. 0.050)
+      plannedDepthM = Math.round(d * 1000) / 1000;
+      depthMm = Math.round(d * 1000);
+    } else {
+      // Provided in legacy millimetres (e.g. 50)
+      depthMm = Math.round(d);
+      plannedDepthM = Math.round((d / 1000) * 1000) / 1000;
+    }
   }
 
   // 10. Planned Quantity
@@ -266,6 +280,7 @@ export function validateCreateWorkEntryInput(body: any): ValidationResult<Create
       toChainageM: toCh,
       widthM,
       depthMm,
+      depthM: plannedDepthM,
       achievedToday: achieved,
       entryStage,
       status,
@@ -274,6 +289,7 @@ export function validateCreateWorkEntryInput(body: any): ValidationResult<Create
       plannedLengthM: toCh - fromCh,
       plannedWidthM: widthM,
       plannedDepthMm: depthMm,
+      plannedDepthM,
       plannedQty,
       plannedRemarks: remarks,
       remarks,
@@ -338,7 +354,23 @@ export function validateUpdateWorkEntryInput(body: any): ValidationResult<Update
   if (body.plannedToChainageM !== undefined) output.plannedToChainageM = Number(body.plannedToChainageM);
   if (body.plannedLengthM !== undefined) output.plannedLengthM = Number(body.plannedLengthM);
   if (body.plannedWidthM !== undefined) output.plannedWidthM = body.plannedWidthM !== null ? Number(body.plannedWidthM) : null;
-  if (body.plannedDepthMm !== undefined) output.plannedDepthMm = body.plannedDepthMm !== null ? Number(body.plannedDepthMm) : null;
+  if (body.plannedDepthM !== undefined || body.plannedDepthMm !== undefined) {
+    const rawPlanned = body.plannedDepthM !== undefined ? body.plannedDepthM : body.plannedDepthMm;
+    if (rawPlanned === null) {
+      output.plannedDepthMm = null;
+      output.plannedDepthM = null;
+    } else {
+      const pd = Number(rawPlanned);
+      if (isNaN(pd) || pd <= 0) return { isValid: false, error: 'Planned depth must be a positive number.' };
+      if (pd <= 1) {
+        output.plannedDepthM = Math.round(pd * 1000) / 1000;
+        output.plannedDepthMm = Math.round(pd * 1000);
+      } else {
+        output.plannedDepthMm = Math.round(pd);
+        output.plannedDepthM = Math.round((pd / 1000) * 1000) / 1000;
+      }
+    }
+  }
   if (body.plannedQty !== undefined) output.plannedQty = Number(body.plannedQty);
   if (body.plannedRemarks !== undefined) output.plannedRemarks = String(body.plannedRemarks).trim();
 
@@ -384,13 +416,21 @@ export function validateUpdateWorkEntryInput(body: any): ValidationResult<Update
     }
   }
 
-  if (body.actualDepthMm !== undefined) {
-    if (body.actualDepthMm === null) {
+  if (body.actualDepthM !== undefined || body.actualDepthMm !== undefined) {
+    const rawActual = body.actualDepthM !== undefined ? body.actualDepthM : body.actualDepthMm;
+    if (rawActual === null) {
       output.actualDepthMm = null;
+      output.actualDepthM = null;
     } else {
-      const ad = Number(body.actualDepthMm);
-      if (isNaN(ad) || ad <= 0) return { isValid: false, error: 'actualDepthMm must be a positive number.' };
-      output.actualDepthMm = Math.round(ad);
+      const ad = Number(rawActual);
+      if (isNaN(ad) || ad <= 0) return { isValid: false, error: 'actualDepth must be a positive number.' };
+      if (ad <= 1) {
+        output.actualDepthM = Math.round(ad * 1000) / 1000;
+        output.actualDepthMm = Math.round(ad * 1000);
+      } else {
+        output.actualDepthMm = Math.round(ad);
+        output.actualDepthM = Math.round((ad / 1000) * 1000) / 1000;
+      }
     }
   }
 
@@ -474,15 +514,23 @@ export function validateUpdateWorkEntryInput(body: any): ValidationResult<Update
   }
 
   // Depth
-  if (body.depthMm !== undefined) {
-    if (body.depthMm === null) {
+  if (body.depthM !== undefined || body.depthMm !== undefined) {
+    const rawD = body.depthM !== undefined ? body.depthM : body.depthMm;
+    if (rawD === null) {
       output.depthMm = null;
+      output.depthM = null;
     } else {
-      const d = Number(body.depthMm);
+      const d = Number(rawD);
       if (isNaN(d) || d <= 0) {
-        return { isValid: false, error: 'depthMm must be a positive number greater than zero.' };
+        return { isValid: false, error: 'depth must be a positive number greater than zero.' };
       }
-      output.depthMm = Math.round(d);
+      if (d <= 1) {
+        output.depthM = Math.round(d * 1000) / 1000;
+        output.depthMm = Math.round(d * 1000);
+      } else {
+        output.depthMm = Math.round(d);
+        output.depthM = Math.round((d / 1000) * 1000) / 1000;
+      }
     }
   }
 

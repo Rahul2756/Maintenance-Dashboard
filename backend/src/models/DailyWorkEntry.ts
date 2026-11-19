@@ -30,6 +30,7 @@ export interface IDailyWorkEntry {
   lengthM: number;
   widthM?: number | null;
   depthMm?: number | null;
+  depthM?: number | null;
   achievedToday: number;
   entryStage?: 'BEFORE' | 'COMPLETED';
   status: WorkEntryStatus;
@@ -40,6 +41,7 @@ export interface IDailyWorkEntry {
   plannedLengthM: number;
   plannedWidthM?: number | null;
   plannedDepthMm?: number | null;
+  plannedDepthM?: number | null;
   plannedQty: number;
   plannedRemarks?: string;
   plannedSubmittedAt?: Date;
@@ -50,6 +52,7 @@ export interface IDailyWorkEntry {
   actualLengthM?: number | null;
   actualWidthM?: number | null;
   actualDepthMm?: number | null;
+  actualDepthM?: number | null;
   actualAchievedQty?: number | null;
   actualRemarks?: string;
   actualSubmittedAt?: Date | null;
@@ -270,6 +273,10 @@ const DailyWorkEntrySchema = new Schema<IDailyWorkEntry, DailyWorkEntryModel>(
         message: 'Depth (mm) is required and must be greater than 0 for Milling, DBM, and BC',
       },
     },
+    depthM: {
+      type: Number,
+      default: null,
+    },
     achievedToday: {
       type: Number,
       default: 0,
@@ -340,6 +347,10 @@ const DailyWorkEntrySchema = new Schema<IDailyWorkEntry, DailyWorkEntryModel>(
       type: Number,
       default: null,
     },
+    plannedDepthM: {
+      type: Number,
+      default: null,
+    },
     plannedQty: {
       type: Number,
       default: 0,
@@ -374,6 +385,10 @@ const DailyWorkEntrySchema = new Schema<IDailyWorkEntry, DailyWorkEntryModel>(
       default: null,
     },
     actualDepthMm: {
+      type: Number,
+      default: null,
+    },
+    actualDepthM: {
       type: Number,
       default: null,
     },
@@ -515,23 +530,66 @@ DailyWorkEntrySchema.methods.recalculateMetrics = function (this: IDailyWorkEntr
     if (!this.plannedLengthM) this.plannedLengthM = this.lengthM;
   }
 
-  // 3. Synchronize Width and Depth from Actual (if entered) or Planned
+  // 3. Synchronize Width and Depth from Actual (if entered) or Planned with unit normalizer (mm <-> m)
   if (typeof this.actualWidthM === 'number' && this.actualWidthM > 0) {
     this.widthM = this.actualWidthM;
   } else if (typeof this.plannedWidthM === 'number' && this.plannedWidthM > 0 && !this.widthM) {
     this.widthM = this.plannedWidthM;
   }
 
+  // Normalize Planned Depth (m <-> mm)
+  if (typeof this.plannedDepthM === 'number' && this.plannedDepthM > 0) {
+    if (this.plannedDepthM > 1) {
+      // Provided in millimetres by mistake
+      this.plannedDepthMm = Math.round(this.plannedDepthM);
+      this.plannedDepthM = Math.round((this.plannedDepthM / 1000) * 1000) / 1000;
+    } else {
+      this.plannedDepthMm = Math.round(this.plannedDepthM * 1000);
+    }
+  } else if (typeof this.plannedDepthMm === 'number' && this.plannedDepthMm > 0) {
+    if (this.plannedDepthMm <= 1) {
+      // Provided in metres by mistake
+      this.plannedDepthM = this.plannedDepthMm;
+      this.plannedDepthMm = Math.round(this.plannedDepthMm * 1000);
+    } else {
+      this.plannedDepthM = Math.round((this.plannedDepthMm / 1000) * 1000) / 1000;
+    }
+  }
+
+  // Normalize Actual Depth (m <-> mm)
+  if (typeof this.actualDepthM === 'number' && this.actualDepthM > 0) {
+    if (this.actualDepthM > 1) {
+      this.actualDepthMm = Math.round(this.actualDepthM);
+      this.actualDepthM = Math.round((this.actualDepthM / 1000) * 1000) / 1000;
+    } else {
+      this.actualDepthMm = Math.round(this.actualDepthM * 1000);
+    }
+  } else if (typeof this.actualDepthMm === 'number' && this.actualDepthMm > 0) {
+    if (this.actualDepthMm <= 1) {
+      this.actualDepthM = this.actualDepthMm;
+      this.actualDepthMm = Math.round(this.actualDepthMm * 1000);
+    } else {
+      this.actualDepthM = Math.round((this.actualDepthMm / 1000) * 1000) / 1000;
+    }
+  }
+
+  // Synchronize Canonical depthMm & depthM
   if (typeof this.actualDepthMm === 'number' && this.actualDepthMm > 0) {
     this.depthMm = this.actualDepthMm;
+    this.depthM = this.actualDepthM || (this.actualDepthMm / 1000);
   } else if (typeof this.plannedDepthMm === 'number' && this.plannedDepthMm > 0 && !this.depthMm) {
     this.depthMm = this.plannedDepthMm;
+    this.depthM = this.plannedDepthM || (this.plannedDepthMm / 1000);
+  } else if (typeof this.depthMm === 'number' && this.depthMm > 0) {
+    this.depthM = Math.round((this.depthMm / 1000) * 1000) / 1000;
+  } else if (typeof this.depthM === 'number' && this.depthM > 0) {
+    this.depthMm = Math.round(this.depthM * 1000);
   }
 
   // 4. Compute Reference Metric calculatedQty for Planned Dimensions
   const act = String(this.activityName || '').toLowerCase();
   const width = this.widthM || this.plannedWidthM || 0;
-  const depthMm = this.depthMm || this.plannedDepthMm || 0;
+  const depthM = this.depthM || this.plannedDepthM || (this.depthMm ? this.depthMm / 1000 : 0) || (this.plannedDepthMm ? this.plannedDepthMm / 1000 : 0);
   const length = this.lengthM || this.plannedLengthM || 0;
 
   if (this.unit === 'Nos.') {
@@ -539,8 +597,7 @@ DailyWorkEntrySchema.methods.recalculateMetrics = function (this: IDailyWorkEntr
   } else if (act === 'milling') {
     this.calculatedQty = width > 0 ? Math.round(length * width * 100) / 100 : null;
   } else if (this.unit === 'Cum' || act === 'dbm' || act === 'bc') {
-    const depthM = depthMm / 1000;
-    this.calculatedQty = width > 0 && depthMm > 0 ? Math.round(length * width * depthM * 1000) / 1000 : null;
+    this.calculatedQty = width > 0 && depthM > 0 ? Math.round(length * width * depthM * 1000) / 1000 : null;
   } else {
     this.calculatedQty = width > 0 ? Math.round(length * width * 100) / 100 : null;
   }

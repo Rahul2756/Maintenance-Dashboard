@@ -16,6 +16,7 @@ export interface BackendWorkEntry {
   lengthM: number;
   widthM?: number | null;
   depthMm?: number | null;
+  depthM?: number | null;
   achievedToday: number;
   entryStage?: 'BEFORE' | 'COMPLETED';
   status?: 'PLANNED' | 'PARTIALLY_COMPLETED' | 'COMPLETED' | 'PENDING';
@@ -24,6 +25,7 @@ export interface BackendWorkEntry {
   plannedLengthM?: number | null;
   plannedWidthM?: number | null;
   plannedDepthMm?: number | null;
+  plannedDepthM?: number | null;
   plannedQty?: number | null;
   plannedRemarks?: string;
   actualFromChainageM?: number | null;
@@ -31,6 +33,7 @@ export interface BackendWorkEntry {
   actualLengthM?: number | null;
   actualWidthM?: number | null;
   actualDepthMm?: number | null;
+  actualDepthM?: number | null;
   actualAchievedQty?: number | null;
   actualRemarks?: string;
   pendingQty?: number;
@@ -130,14 +133,14 @@ export function transformWorkEntryToActualDPRRow(
     plannedToChainage: entry.plannedToChainageM ? Number((entry.plannedToChainageM / 1000).toFixed(3)) : toKm,
     plannedLength: entry.plannedLengthM ?? entry.lengthM,
     plannedWidth: entry.plannedWidthM ?? entry.widthM ?? 3.5,
-    plannedDepth: entry.plannedDepthMm ?? entry.depthMm,
+    plannedDepth: entry.plannedDepthM ?? (entry.plannedDepthMm ? (entry.plannedDepthMm > 1 ? entry.plannedDepthMm / 1000 : entry.plannedDepthMm) : (entry.depthMm ? (entry.depthMm > 1 ? entry.depthMm / 1000 : entry.depthMm) : null)),
     plannedQty: entry.plannedQty ?? null,
     plannedRemarks: entry.plannedRemarks || '',
     actualFromChainage: entry.actualFromChainageM ? Number((entry.actualFromChainageM / 1000).toFixed(3)) : fromKm,
     actualToChainage: entry.actualToChainageM ? Number((entry.actualToChainageM / 1000).toFixed(3)) : toKm,
     actualLength: entry.actualLengthM ?? entry.lengthM,
     actualWidth: entry.actualWidthM ?? entry.widthM ?? 3.5,
-    actualDepth: entry.actualDepthMm ?? entry.depthMm,
+    actualDepth: entry.actualDepthM ?? (entry.actualDepthMm ? (entry.actualDepthMm > 1 ? entry.actualDepthMm / 1000 : entry.actualDepthMm) : (entry.depthMm ? (entry.depthMm > 1 ? entry.depthMm / 1000 : entry.depthMm) : null)),
     actualAchievedQty: entry.actualAchievedQty ?? entry.achievedToday,
     actualRemarks: entry.actualRemarks || '',
     pendingQty: entry.pendingQty ?? Math.max(0, (entry.plannedQty || 0) - entry.achievedToday),
