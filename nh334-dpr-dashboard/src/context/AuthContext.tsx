@@ -74,31 +74,37 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         headers.set('Content-Type', 'application/json');
       }
 
-      let res: Response;
-      try {
-        res = await fetch(url, {
-          ...options,
-          headers,
-        });
+      let res: Response | null = null;
+      let lastError: any = null;
+      const maxRetries = options.noRetry ? 1 : 3;
+      const retryDelays = [500, 1000, 1500];
 
-        // Automatically retry once if proxy returns 502/503 during momentary backend restarts
-        if ((res.status === 502 || res.status === 503) && !options.noRetry) {
-          await new Promise((resolve) => setTimeout(resolve, 800));
+      for (let attempt = 0; attempt < maxRetries; attempt++) {
+        try {
           res = await fetch(url, {
             ...options,
             headers,
           });
+
+          // Automatically retry if proxy returns 502/503 during momentary backend restarts
+          if ((res.status === 502 || res.status === 503) && attempt < maxRetries - 1) {
+            await new Promise((resolve) => setTimeout(resolve, retryDelays[attempt]));
+            continue;
+          }
+
+          break;
+        } catch (networkErr: any) {
+          lastError = networkErr;
+          if (attempt < maxRetries - 1) {
+            await new Promise((resolve) => setTimeout(resolve, retryDelays[attempt]));
+          } else {
+            throw networkErr;
+          }
         }
-      } catch (networkErr: any) {
-        if (!options.noRetry) {
-          await new Promise((resolve) => setTimeout(resolve, 800));
-          res = await fetch(url, {
-            ...options,
-            headers,
-          });
-        } else {
-          throw networkErr;
-        }
+      }
+
+      if (!res) {
+        throw lastError || new Error('Network request failed');
       }
 
       if (!res.ok) {

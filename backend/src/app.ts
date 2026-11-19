@@ -72,6 +72,7 @@ export function createApp(): Application {
   app.use('/api/auth', authRouter);
   app.use('/api/work-entries', workEntryRouter);
   app.get('/api/photos/:photoId/file', authenticateJwt, PhotoController.getPhotoFileById);
+  app.get('/api/photos/:photoId', authenticateJwt, PhotoController.getPhotoFileById);
   app.get('/api/photos/file/*', authenticateJwt, PhotoController.getPhotoFile);
   app.get('/api/activities', authenticateJwt, WorkEntryController.listActivities);
   app.get('/api/project', authenticateJwt, WorkEntryController.getProjectInfo);
