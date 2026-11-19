@@ -1169,11 +1169,11 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
                         </div>
                       </div>
 
-                      {/* Row 3: Chainage Boundaries & Mandatory Length Confirmation */}
+                      {/* Row 3: Planned Work & Mandatory Length Confirmation */}
                       <div className="p-3.5 rounded-xl bg-white/5 border border-white/10 space-y-3">
                         <div className="flex items-center justify-between text-xs">
                           <span className="font-semibold text-slate-300 flex items-center gap-1.5">
-                            <Ruler className="w-4 h-4 text-[#00E599]" /> Chainage Boundaries (Meters)
+                            <Ruler className="w-4 h-4 text-[#00E599]" /> Planned Work
                           </span>
                           <span className="text-slate-400">
                             Calculated Length: <strong className="text-white font-mono">{calcLength > 0 ? `${calcLength.toLocaleString()} m` : '0 m'}</strong>
@@ -1183,7 +1183,7 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                           <div>
                             <label className="block text-[11px] text-slate-400 mb-1">
-                              From Chainage (m) *{' '}
+                              From Chainage (km) *{' '}
                               {draft.fromChainageM !== '' && (
                                 <span className="text-cyan-400 font-mono">
                                   ({formatChainagePlus(Number(draft.fromChainageM) / 1000)})
@@ -1211,7 +1211,7 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
 
                           <div>
                             <label className="block text-[11px] text-slate-400 mb-1">
-                              To Chainage (m) *{' '}
+                              To Chainage (km) *{' '}
                               {draft.toChainageM !== '' && (
                                 <span className="text-cyan-400 font-mono">
                                   ({formatChainagePlus(Number(draft.toChainageM) / 1000)})
@@ -1768,7 +1768,7 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                           <div>
                             <label className="block text-[11px] text-slate-400 mb-1">
-                              Actual From Chainage (m) *{' '}
+                              Actual From Chainage (km) *{' '}
                               <span className="text-cyan-400 font-mono">
                                 ({formatChainagePlus(Number(draft.actualFromChainageM !== '' && draft.actualFromChainageM !== undefined ? draft.actualFromChainageM : draft.fromChainageM) / 1000)})
                               </span>
@@ -1793,7 +1793,7 @@ export const DailyWorkEntryModal: React.FC<DailyWorkEntryModalProps> = ({
 
                           <div>
                             <label className="block text-[11px] text-slate-400 mb-1">
-                              Actual To Chainage (m) *{' '}
+                              Actual To Chainage (km) *{' '}
                               <span className="text-cyan-400 font-mono">
                                 ({formatChainagePlus(Number(draft.actualToChainageM !== '' && draft.actualToChainageM !== undefined ? draft.actualToChainageM : draft.toChainageM) / 1000)})
                               </span>
