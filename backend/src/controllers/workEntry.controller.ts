@@ -6,6 +6,8 @@ import {
 } from '../validators/workEntry.validator';
 import { Activity } from '../models/Activity';
 import { Project } from '../models/Project';
+import mongoose from 'mongoose';
+import { APPROVED_ACTIVITIES, DEFAULT_PROJECT_DATA } from '../utils/seedData';
 
 export class WorkEntryController {
   /**
@@ -184,6 +186,18 @@ export class WorkEntryController {
    */
   public static async listActivities(req: Request, res: Response): Promise<void> {
     try {
+      if (mongoose.connection.readyState !== 1) {
+        const fallbackActs = APPROVED_ACTIVITIES.map((a, i) => ({
+          ...a,
+          _id: `6735e300a1b2c3d4e5f6000${i}`,
+        }));
+        res.status(200).json({
+          success: true,
+          data: fallbackActs,
+        });
+        return;
+      }
+
       const activities = await Activity.find({ isActive: true })
         .sort({ displayOrder: 1 })
         .exec();
@@ -206,6 +220,17 @@ export class WorkEntryController {
    */
   public static async getProjectInfo(req: Request, res: Response): Promise<void> {
     try {
+      if (mongoose.connection.readyState !== 1) {
+        res.status(200).json({
+          success: true,
+          data: {
+            _id: '6735e200a1b2c3d4e5f60000',
+            ...DEFAULT_PROJECT_DATA,
+          },
+        });
+        return;
+      }
+
       const project = await WorkEntryService.resolveProject();
 
       res.status(200).json({

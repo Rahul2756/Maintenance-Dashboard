@@ -1,4 +1,5 @@
 import { createApp } from './app';
+import mongoose from 'mongoose';
 import { config } from './config/env';
 import { connectDatabase, disconnectDatabase } from './config/db';
 import { ensureDefaultSeedData } from './utils/seedData';
@@ -9,12 +10,16 @@ async function bootstrap(): Promise<void> {
   // Attempt database connection
   await connectDatabase();
 
-  // Ensure approved activities and default project exist
-  try {
-    const seedResult = await ensureDefaultSeedData();
-    console.log(`[Database] Approved activities verified (${seedResult.activitiesCount} active). Default project ready.`);
-  } catch (seedErr) {
-    console.warn('[Database] Seed data check warning:', seedErr);
+  // Ensure approved activities and default project exist if connected
+  if (mongoose.connection.readyState === 1) {
+    try {
+      const seedResult = await ensureDefaultSeedData();
+      console.log(`[Database] Approved activities verified (${seedResult.activitiesCount} active). Default project ready.`);
+    } catch (seedErr) {
+      console.warn('[Database] Seed data check warning:', seedErr);
+    }
+  } else {
+    console.warn('[Database] Running in offline / dev fallback mode (MongoDB not connected).');
   }
 
   const server = app.listen(config.port, () => {
