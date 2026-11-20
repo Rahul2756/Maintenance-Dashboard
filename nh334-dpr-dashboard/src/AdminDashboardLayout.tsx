@@ -72,6 +72,7 @@ import { Loader2, CheckCircle2, Layers, BarChart3, Compass, FileSpreadsheet, Cal
 import { ModuleSeparator } from './components/dashboard/ModuleSeparator';
 import { DailyWorkEntryModal } from './components/field/DailyWorkEntryModal';
 import { FieldWorkEntriesModule } from './components/field/FieldWorkEntriesModule';
+import { DailyWorkCompletionReportModule } from './components/reports/DailyWorkCompletionReportModule';
 import { useAuth } from './context/AuthContext';
 import { AdminPhotoViewerModal } from './components/dashboard/AdminPhotoViewerModal';
 import { DailyTargetVsActualEvidence } from './components/dashboard/DailyTargetVsActualEvidence';
@@ -195,7 +196,7 @@ export function AdminDashboardLayout() {
   };
 
   // Field Portal Integration States (Phase 8)
-  const [currentView, setCurrentView] = useState<'dashboard' | 'field_submissions'>('dashboard');
+  const [currentView, setCurrentView] = useState<'dashboard' | 'field_submissions' | 'reports'>('dashboard');
   const [isWorkEntryModalOpen, setIsWorkEntryModalOpen] = useState<boolean>(false);
   const [selectedEntryIdForPhotos, setSelectedEntryIdForPhotos] = useState<string | null>(null);
   const [refreshFieldTrigger, setRefreshFieldTrigger] = useState<number>(0);
@@ -816,10 +817,12 @@ export function AdminDashboardLayout() {
       />
 
       {/* 1.5 Dedicated Module Separator & Engineering Status Rail (Single Authoritative Header) */}
-      <ModuleSeparator
-        filteredRowsCount={filteredRows.length}
-        overallAdherence={kpis.overallAdherence}
-      />
+      {currentView === 'dashboard' && (
+        <ModuleSeparator
+          filteredRowsCount={filteredRows.length}
+          overallAdherence={kpis.overallAdherence}
+        />
+      )}
 
       {/* Main Content Workspace: Displays ONLY the Selected Module */}
       <main className="flex-1 px-4 lg:px-6 py-6 max-w-[1780px] w-full mx-auto space-y-6">
@@ -835,6 +838,8 @@ export function AdminDashboardLayout() {
             }}
             refreshTrigger={refreshFieldTrigger}
           />
+        ) : currentView === 'reports' ? (
+          <DailyWorkCompletionReportModule />
         ) : (
           <>
 

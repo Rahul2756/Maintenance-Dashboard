@@ -299,5 +299,28 @@ export class WorkEntryController {
       });
     }
   }
+
+  /**
+   * GET /api/work-entries/dates
+   * Returns list of unique work dates for filtering and reports
+   */
+  public static async listAvailableDates(
+    req: Request,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> {
+    try {
+      const dates = await WorkEntryService.getDistinctWorkDates();
+      res.status(200).json({
+        success: true,
+        data: dates,
+      });
+    } catch (err: any) {
+      res.status(500).json({
+        success: false,
+        error: err.message || 'Failed to list available dates.',
+      });
+    }
+  }
 }
 

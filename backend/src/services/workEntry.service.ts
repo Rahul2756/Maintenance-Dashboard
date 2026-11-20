@@ -33,6 +33,28 @@ export interface WorkEntryListResult {
 
 export class WorkEntryService {
   /**
+   * Retrieves all unique work dates across non-deleted entries, sorted descending
+   */
+  public static async getDistinctWorkDates(): Promise<string[]> {
+    try {
+      if (mongoose.connection.readyState === 1) {
+        const dates = await DailyWorkEntry.distinct('workDate', { isDeleted: false });
+        return dates.filter(Boolean).sort().reverse();
+      }
+    } catch (err) {
+      console.warn('[WorkEntryService] Error fetching distinct dates from MongoDB, falling back:', err);
+    }
+    const memoryDates = Array.from(
+      new Set(
+        inMemoryFallbackEntries
+          .filter((e) => !e.isDeleted && e.workDate)
+          .map((e) => e.workDate)
+      )
+    );
+    return memoryDates.filter(Boolean).sort().reverse();
+  }
+
+  /**
    * Helper: Resolves and validates an active project (defaults to NH-334 default project if omitted)
    */
   public static async resolveProject(projectId?: string): Promise<IProject> {

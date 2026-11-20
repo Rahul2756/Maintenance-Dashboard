@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Sun, Moon, HardHat } from 'lucide-react';
+import { Sun, Moon, HardHat, FileSpreadsheet } from 'lucide-react';
 import { useFilterContext, ModuleTab, dmyToIsoSafe } from '../../context/FilterContext';
 import { useTheme } from '../../context/ThemeContext';
 import { DPRMetadata } from '../../types/dpr';
@@ -16,8 +16,8 @@ export interface TopHeaderProps {
   onOpenUpload?: () => void;
   onExport?: () => void;
   isLoading?: boolean;
-  currentView?: 'dashboard' | 'field_submissions';
-  onViewChange?: (view: 'dashboard' | 'field_submissions') => void;
+  currentView?: 'dashboard' | 'field_submissions' | 'reports';
+  onViewChange?: (view: 'dashboard' | 'field_submissions' | 'reports') => void;
   onOpenNewEntry?: () => void;
 }
 
@@ -417,6 +417,16 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
               <span>Field Submissions & Photos</span>
             </button>
 
+            {/* Tab 6: Reports */}
+            <button
+              onClick={() => onViewChange?.('reports')}
+              data-on-accent={isLight && currentView === 'reports' ? 'true' : undefined}
+              className={`flex items-center gap-2.5 px-5 py-2.5 rounded-xl text-sm font-semibold transition-all cursor-pointer whitespace-nowrap ${getNavTabClass(currentView === 'reports')}`}
+            >
+              <FileSpreadsheet className={`w-4 h-4 ${getNavIconClass(currentView === 'reports')}`} />
+              <span>Reports</span>
+            </button>
+
           </nav>
 
           {/* Dark / Light Theme Switcher */}
@@ -465,6 +475,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
       {/* =========================================================================
           TIER 3: CONSOLIDATED FILTER RIBBON & INTERACTIVE ACTIVITY POPOVER
           ========================================================================= */}
+      {currentView === 'dashboard' && (
       <div className="w-full px-6 py-2.5 bg-[#03070E] border-b border-white/10 relative z-30">
 
         {/* Rounded Outer Filter Ribbon Container matching reference */}
@@ -807,6 +818,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
         </div>
 
       </div>
+      )}
 
     </header>
   );

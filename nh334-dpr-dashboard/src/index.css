@@ -482,3 +482,54 @@ html.light select option {
   background-color: #FFFFFF;
   color: #17212B;
 }
+
+/* =========================================================================
+   DAILY WORK COMPLETION REPORT - PRINT & PDF EXPORT STYLES
+========================================================================= */
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 8mm;
+  }
+
+  body {
+    background: #FFFFFF !important;
+    color: #0F172A !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  header,
+  nav,
+  aside,
+  button,
+  .no-print,
+  .print\:hidden {
+    display: none !important;
+  }
+
+  .report-canvas-wrapper {
+    display: block !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    gap: 0 !important;
+  }
+
+  .report-page {
+    width: 100% !important;
+    max-width: 100% !important;
+    min-height: 280mm !important;
+    page-break-after: always !important;
+    break-after: page !important;
+    box-shadow: none !important;
+    border: none !important;
+    padding: 16px 20px !important;
+    margin: 0 auto !important;
+  }
+
+  .report-page:last-child {
+    page-break-after: avoid !important;
+    break-after: avoid !important;
+  }
+}
+

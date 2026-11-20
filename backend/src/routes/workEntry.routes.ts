@@ -28,6 +28,13 @@ workEntryRouter.post('/', WorkEntryController.createEntry);
 workEntryRouter.get('/', WorkEntryController.listEntries);
 
 /**
+ * @route   GET /api/work-entries/dates
+ * @desc    List distinct work dates with recorded entries
+ * @access  Authenticated (Team Lead or Admin)
+ */
+workEntryRouter.get('/dates', WorkEntryController.listAvailableDates);
+
+/**
  * @route   GET /api/work-entries/:id
  * @desc    Retrieve single work entry by ID
  * @access  Authenticated (Team Lead own entry; Admin all)
